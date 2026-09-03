@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "preserve",
+    "noEmit": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "@snapblock/core": ["../../packages/core/src/index.ts"],
+      "@snapblock/blocks": ["../../packages/blocks/src/index.ts"],
+      "@snapblock/platform": ["../../packages/platform/src/index.ts"],
+      "@snapblock/desktop-platform": ["../../apps/desktop/src/platform.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"],
+  "references": [
+    { "path": "./tsconfig.node.json" },
+    { "path": "../../packages/core" },
+    { "path": "../../packages/blocks" }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@snapblock/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "type-check": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@snapblock/blocks": "workspace:*",
+    "@snapblock/core": "workspace:*",
+    "@snapblock/platform": "workspace:*",
+    "konva": "^9.3.20",
+    "pinia": "^3.0.2",
+    "vue": "^3.5.16",
+    "vue-konva": "^3.2.0",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vue-tsc": "^2.2.10"
+  }
+}
