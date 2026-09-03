@@ -9,3 +9,14 @@ coverage
 .vite
 .idea
 .playwright-mcp
+
+# 内部 QA 截图与手工测试产物
+qa/
+
+# 内部开发计划（保留 docs/ARCHITECTURE.md 等技术文档）
+docs/plans/
+docs/PATTERN_CAD_FEATURES.md
+
+# 根目录临时截图
+example-com-screenshot.png
+sidebar-*.png
