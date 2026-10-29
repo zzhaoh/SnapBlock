@@ -1,0 +1,153 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
+import { nextTick } from 'vue'
+import { createEmptyProject, pathEdgePointAt, splitPatternPieceBySegment, type PatternPiece } from '@snapblock/core'
+import { usePatternStore } from './pattern'
+import { useProjectStore } from './project'
+import { convertSelectedDraftsToPiecesAction } from '@/lib/convert-drafts'
+
+vi.hoisted(() => {
+  vi.stubGlobal('localStorage', { getItem: vi.fn(() => null), setItem: vi.fn() })
+})
+
+const original: PatternPiece = {
+  id: 'curved', name: '曲线测试', grainAngle: 20, defaultSeamAllowance: 0.6,
+  vertices: [
+    { x: 0, y: 0, outgoing: 'cubic', handleOut: { x: 3, y: -6 }, structurePointId: 'A' },
+    { x: 12, y: 0, outgoing: 'line', handleIn: { x: 9, y: -6 }, structurePointId: 'B' },
+    { x: 12, y: 12, outgoing: 'line' }, { x: 0, y: 12, outgoing: 'line' },
+  ],
+  structurePoints: [{ id: 'A', label: 'A', x: 0, y: 0 }, { id: 'B', label: 'B', x: 12, y: 0 }],
+  edgeSeamAllowances: [{ edgeIndex: 0, valueCm: 1.2 }, { edgeIndex: 2, valueCm: 2 }],
+}
+
+let pinia: Pinia
+function setup() {
+  const project = createEmptyProject('保形编辑')
+  project.garments[0]!.editablePieces = structuredClone([original])
+  project.garments[0]!.isUserEdited = true
+  const projects = useProjectStore()
+  projects.importProject(JSON.stringify(project))
+  const store = usePatternStore()
+  return { store, projects }
+}
+
+beforeEach(() => {
+  pinia = createPinia()
+  setActivePinia(pinia)
+})
+afterEach(() => disposePinia(pinia))
+afterAll(() => vi.unstubAllGlobals())
+
+describe('shape-preserving editor commands', () => {
+  it('inserts a curved point with seams, persists it, and undoes/redoes exactly', async () => {
+    const { store, projects } = setup()
+    store.insertAndSelectVertexOnEdge(original.id, 0, { x: 6, y: -4.5 })
+    const edited = JSON.parse(JSON.stringify(store.editablePieces)) as PatternPiece[]
+    expect(edited[0]!.vertices).toHaveLength(5)
+    expect(edited[0]!.vertices[0]!.outgoing).toBe('cubic')
+    expect(edited[0]!.vertices[1]!.outgoing).toBe('cubic')
+    expect(edited[0]!.edgeSeamAllowances).toEqual([
+      { edgeIndex: 0, valueCm: 1.2 }, { edgeIndex: 1, valueCm: 1.2 }, { edgeIndex: 3, valueCm: 2 },
+    ])
+    for (let i = 0; i <= 100; i++) {
+      const point = pathEdgePointAt(edited[0]!.vertices, i <= 50 ? 0 : 1, i <= 50 ? i / 50 : (i - 50) / 50)
+      const expected = pathEdgePointAt(original.vertices, 0, i / 100)
+      expect(point.x).toBeCloseTo(expected.x, 7)
+      expect(point.y).toBeCloseTo(expected.y, 7)
+    }
+    store.undo()
+    expect(store.editablePieces).toEqual([original])
+    store.redo()
+    expect(store.editablePieces).toEqual(edited)
+    const saved = projects.exportCurrentProject()
+    projects.importProject(saved)
+    await nextTick()
+    store.loadFromActiveGarment()
+    expect(store.editablePieces).toEqual(edited)
+  })
+
+  it('records insert-and-drag as one undo command', () => {
+    const { store } = setup()
+    store.pushHistory()
+    const index = store.insertVertexForDrag(original.id, 0, { x: 6, y: -4.5 })
+    store.updateVertex(original.id, index, 6, -5)
+    store.commitDragSession()
+    const edited = JSON.parse(JSON.stringify(store.editablePieces))
+    expect(store.canUndo).toBe(true)
+    store.undo()
+    expect(store.editablePieces).toEqual([original])
+    expect(store.canUndo).toBe(false)
+    store.redo()
+    expect(store.editablePieces).toEqual(edited)
+  })
+
+  it('cuts the real curve, translates handles and bound points together, and restores on undo', () => {
+    const { store, projects } = setup()
+    const cutA = { x: 6, y: -10 }
+    const cutB = { x: 6, y: 20 }
+    const expected = splitPatternPieceBySegment(original, cutA, cutB)!
+    expect(store.splitPiece(original.id, cutA, cutB)).toBe(true)
+    const edited = JSON.parse(JSON.stringify(store.editablePieces)) as PatternPiece[]
+    expect(edited).toHaveLength(2)
+    expect(edited[0]!.vertices).toEqual(expected[0].vertices)
+    const dx = edited[1]!.vertices[0]!.x - expected[1].vertices[0]!.x
+    expect(dx).toBeGreaterThan(0)
+    edited[1]!.vertices.forEach((vertex, i) => {
+      const source = expected[1].vertices[i]!
+      expect(vertex.x).toBeCloseTo(source.x + dx, 8)
+      expect(vertex.y).toBeCloseTo(source.y, 8)
+      for (const key of ['handleIn', 'handleOut'] as const) {
+        if (!source[key]) continue
+        expect(vertex[key]!.x).toBeCloseTo(source[key]!.x + dx, 8)
+        expect(vertex[key]!.y).toBeCloseTo(source[key]!.y, 8)
+      }
+    })
+    for (const piece of edited) {
+      expect(piece.vertices.some(v => v.outgoing === 'cubic')).toBe(true)
+      for (const point of piece.structurePoints ?? []) {
+        const vertex = piece.vertices.find(v => v.structurePointId === point.id)!
+        expect(point.x).toBeCloseTo(vertex.x, 8)
+        expect(point.y).toBeCloseTo(vertex.y, 8)
+      }
+    }
+    expect(JSON.parse(projects.exportCurrentProject()).garments[0].editablePieces).toEqual(edited)
+    store.undo()
+    expect(store.editablePieces).toEqual([original])
+    store.redo()
+    expect(store.editablePieces).toEqual(edited)
+  })
+
+  it('does not mutate history or the document for a non-crossing cut', () => {
+    const { store } = setup()
+    expect(store.splitPiece(original.id, { x: -5, y: -10 }, { x: -5, y: 20 })).toBe(false)
+    expect(store.editablePieces).toEqual([original])
+    expect(store.canUndo).toBe(false)
+  })
+
+  it('converts a circle to exact arcs with a reversible command and saved geometry', () => {
+    const { store, projects } = setup()
+    store.addDraftCircle({ x: 30, y: 0 }, { x: 35, y: 0 })
+    store.selectedDraftEntityIds = store.draftEntities.map(entity => entity.id)
+    const draftsBefore = JSON.parse(JSON.stringify(store.draftEntities))
+    expect(convertSelectedDraftsToPiecesAction(store).converted).toBe(1)
+    const circle = store.editablePieces[1]!
+    expect(circle.vertices).toHaveLength(4)
+    for (let edge = 0; edge < 4; edge++) {
+      expect(circle.vertices[edge]!.outgoing).toBe('arc')
+      for (let i = 0; i <= 30; i++) {
+        const point = pathEdgePointAt(circle.vertices, edge, i / 30)
+        expect(Math.hypot(point.x - 30, point.y)).toBeCloseTo(5, 8)
+      }
+    }
+    const edited = JSON.parse(JSON.stringify(store.editablePieces))
+    expect(store.draftEntities).toHaveLength(0)
+    expect(JSON.parse(projects.exportCurrentProject()).garments[0].editablePieces).toEqual(edited)
+    store.undo()
+    expect(store.editablePieces).toEqual([original])
+    expect(store.draftEntities).toEqual(draftsBefore)
+    store.redo()
+    expect(store.editablePieces).toEqual(edited)
+    expect(store.draftEntities).toHaveLength(0)
+  })
+})

@@ -1,4 +1,4 @@
-import type { CurveMode, PathVertex, Point2D } from '../types.js'
+import type { CurveMode, PathVertex, PatternPiece, Point2D } from '../types.js'
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
@@ -78,10 +78,11 @@ export function arcMidpoint(from: Point2D, to: Point2D, bulge: number): Point2D 
   const dx = to.x - from.x
   const dy = to.y - from.y
   const chord = Math.hypot(dx, dy)
+  if (chord < 1e-9) return mid
   const sagitta = (bulge * chord) / 2
   const nx = -dy / chord
   const ny = dx / chord
-  return { x: mid.x + nx * sagitta, y: mid.y + ny * sagitta }
+  return { x: mid.x - nx * sagitta, y: mid.y - ny * sagitta }
 }
 
 export function bulgeFromMidpoint(from: Point2D, to: Point2D, mid: Point2D): number {
@@ -94,7 +95,74 @@ export function bulgeFromMidpoint(from: Point2D, to: Point2D, mid: Point2D): num
   const nx = -dy / chord
   const ny = dx / chord
   const sagitta = (mid.x - mx) * nx + (mid.y - my) * ny
-  return (2 * sagitta) / chord
+  return (-2 * sagitta) / chord
+}
+
+export function pathEdgePointAt(
+  vertices: PathVertex[],
+  edgeIndex: number,
+  t: number,
+  closed = true,
+): Point2D {
+  const from = vertices[edgeIndex]!
+  const to = vertices[(edgeIndex + 1) % vertices.length]!
+  if (t <= 0) return { x: from.x, y: from.y }
+  if (t >= 1) return { x: to.x, y: to.y }
+  switch (getEdgeMode(from)) {
+    case 'quadratic':
+      return quadAt(t, from, from.handleOut ?? interpolatePoint(from, to, 0.5), to)
+    case 'cubic':
+      return cubicAt(t, from, from.handleOut ?? from, to.handleIn ?? to, to)
+    case 'spline':
+      return catmullRomAt(t, vertexAt(vertices, edgeIndex - 1, closed), from, to,
+        vertexAt(vertices, edgeIndex + 2, closed))
+    case 'arc': {
+      const bulge = from.arcBulge ?? 0.25
+      if (!arcSvgParams(from, to, bulge)) break
+      const dx = to.x - from.x
+      const dy = to.y - from.y
+      const offset = (1 - bulge * bulge) / (4 * bulge)
+      const cx = (from.x + to.x) / 2 - dy * offset
+      const cy = (from.y + to.y) / 2 + dx * offset
+      const angle = 4 * Math.atan(bulge) * t
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      return {
+        x: cx + (from.x - cx) * cos - (from.y - cy) * sin,
+        y: cy + (from.x - cx) * sin + (from.y - cy) * cos,
+      }
+    }
+  }
+  return interpolatePoint(from, to, t)
+}
+
+function interpolatePoint(a: Point2D, b: Point2D, t: number): Point2D {
+  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) }
+}
+
+function splineControls(vertices: PathVertex[], edgeIndex: number, closed: boolean): [Point2D, Point2D] {
+  const from = vertices[edgeIndex]!
+  const to = vertices[(edgeIndex + 1) % vertices.length]!
+  const previous = vertexAt(vertices, edgeIndex - 1, closed)
+  const next = vertexAt(vertices, edgeIndex + 2, closed)
+  return [
+    { x: from.x + (to.x - previous.x) / 6, y: from.y + (to.y - previous.y) / 6 },
+    { x: to.x - (next.x - from.x) / 6, y: to.y - (next.y - from.y) / 6 },
+  ]
+}
+
+// 样条依赖邻点，改变拓扑前固化为等价贝塞尔，避免未编辑的边跟着变形。
+export function materializePathSplines(vertices: PathVertex[], closed = true): PathVertex[] {
+  const result = vertices.map(cloneVertex)
+  const edgeCount = closed ? vertices.length : vertices.length - 1
+  for (let i = 0; i < edgeCount; i++) {
+    if (getEdgeMode(vertices[i]!) !== 'spline') continue
+    const [cp1, cp2] = splineControls(vertices, i, closed)
+    result[i]!.outgoing = 'cubic'
+    result[i]!.handleOut = cp1
+    result[(i + 1) % result.length]!.handleIn = cp2
+  }
+  return result
 }
 
 function sampleEdge(
@@ -104,67 +172,8 @@ function sampleEdge(
   steps: number,
   emit: (p: Point2D) => void,
 ) {
-  const n = vertices.length
-  const from = vertices[edgeIndex]!
-  const to = vertices[(edgeIndex + 1) % n]!
-  const mode = getEdgeMode(from)
-
-  if (mode === 'line') {
-    emit(to)
-    return
-  }
-
-  if (mode === 'quadratic') {
-    const cp = from.handleOut ?? { x: lerp(from.x, to.x, 0.5), y: lerp(from.y, to.y, 0.5) }
-    for (let s = 1; s <= steps; s++) emit(quadAt(s / steps, from, cp, to))
-    return
-  }
-
-  if (mode === 'cubic') {
-    const cp1 = from.handleOut ?? from
-    const cp2 = to.handleIn ?? to
-    for (let s = 1; s <= steps; s++) emit(cubicAt(s / steps, from, cp1, cp2, to))
-    return
-  }
-
-  if (mode === 'arc') {
-    const bulge = from.arcBulge ?? 0.25
-    const params = arcSvgParams(from, to, bulge)
-    if (!params) {
-      emit(to)
-      return
-    }
-    const { radius, sweep } = params
-    const sign = bulge > 0 ? 1 : -1
-    const mx = (from.x + to.x) / 2
-    const my = (from.y + to.y) / 2
-    const dx = to.x - from.x
-    const dy = to.y - from.y
-    const chord = Math.hypot(dx, dy)
-    const sagitta = (bulge * chord) / 2
-    const nx = -dy / chord
-    const ny = dx / chord
-    const cx = mx + nx * (sagitta - radius * sign)
-    const cy = my + ny * (sagitta - radius * sign)
-    let startAngle = Math.atan2(from.y - cy, from.x - cx)
-    let endAngle = Math.atan2(to.y - cy, to.x - cx)
-    if (sweep === 0 && endAngle > startAngle) endAngle -= Math.PI * 2
-    if (sweep === 1 && endAngle < startAngle) endAngle += Math.PI * 2
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps
-      const ang = startAngle + (endAngle - startAngle) * t
-      emit({ x: cx + radius * Math.cos(ang), y: cy + radius * Math.sin(ang) })
-    }
-    return
-  }
-
-  if (mode === 'spline') {
-    const p0 = vertexAt(vertices, edgeIndex - 1, closed)
-    const p1 = from
-    const p2 = to
-    const p3 = vertexAt(vertices, edgeIndex + 2, closed)
-    for (let s = 1; s <= steps; s++) emit(catmullRomAt(s / steps, p0, p1, p2, p3))
-  }
+  const count = getEdgeMode(vertices[edgeIndex]!) === 'line' ? 1 : steps
+  for (let s = 1; s <= count; s++) emit(pathEdgePointAt(vertices, edgeIndex, s / count, closed))
 }
 
 function appendEdgePath(d: string, vertices: PathVertex[], edgeIndex: number, closed: boolean): string {
@@ -195,9 +204,8 @@ function appendEdgePath(d: string, vertices: PathVertex[], edgeIndex: number, cl
   }
 
   if (mode === 'spline') {
-    const flat: Point2D[] = []
-    sampleEdge(vertices, edgeIndex, closed, 12, (p) => flat.push(p))
-    return flat.reduce((acc, p) => `${acc} L ${p.x} ${p.y}`, d)
+    const [cp1, cp2] = splineControls(vertices, edgeIndex, closed)
+    return `${d} C ${cp1.x} ${cp1.y} ${cp2.x} ${cp2.y} ${to.x} ${to.y}`
   }
 
   return d
@@ -560,43 +568,122 @@ export function getHandleGuides(vertices: PathVertex[], closed = true): HandleGu
   return guides
 }
 
+function bernsteinRoots(coefficients: number[]): number[] {
+  if (coefficients.length < 2 || coefficients.every(v => v === 0) ||
+    coefficients.every(v => v > 0) || coefficients.every(v => v < 0)) return []
+  const evaluate = (t: number) => {
+    const values = [...coefficients]
+    for (let count = values.length - 1; count > 0; count--) {
+      for (let i = 0; i < count; i++) values[i] = lerp(values[i]!, values[i + 1]!, t)
+    }
+    return values[0]!
+  }
+  const critical = bernsteinRoots(coefficients.slice(1).map((v, i) => v - coefficients[i]!))
+  const stops = [0, ...critical.filter(t => t > 0 && t < 1), 1]
+  const tolerance = 32 * Number.EPSILON * Math.max(...coefficients.map(Math.abs))
+  const roots: number[] = []
+  for (let i = 0; i < stops.length; i++) {
+    let low = stops[i]!
+    let lowValue = evaluate(low)
+    if (Math.abs(lowValue) <= tolerance) roots.push(low)
+    if (i === stops.length - 1) break
+    let high = stops[i + 1]!
+    const highValue = evaluate(high)
+    if (Math.abs(lowValue) <= tolerance || Math.abs(highValue) <= tolerance ||
+      (lowValue > 0) === (highValue > 0)) continue
+    for (let step = 0; step < 64; step++) {
+      const middle = (low + high) / 2
+      if (middle === low || middle === high) break
+      const value = evaluate(middle)
+      if (value === 0) {
+        low = high = middle
+        break
+      }
+      if ((value > 0) === (lowValue > 0)) {
+        low = middle
+        lowValue = value
+      } else high = middle
+    }
+    roots.push((low + high) / 2)
+  }
+  return roots
+}
+
+export function nearestPointOnPathEdge(
+  vertices: PathVertex[],
+  edgeIndex: number,
+  point: Point2D,
+  closed = true,
+): { t: number; point: Point2D; distSq: number } {
+  const at = (t: number) => pathEdgePointAt(vertices, edgeIndex, t, closed)
+  const distance = (p: Point2D) => (p.x - point.x) ** 2 + (p.y - point.y) ** 2
+  const from = vertices[edgeIndex]!
+  const to = vertices[(edgeIndex + 1) % vertices.length]!
+  const mode = getEdgeMode(from)
+  const bulge = from.arcBulge ?? 0.25
+  if (mode === 'line' || (mode === 'arc' && !arcSvgParams(from, to, bulge))) {
+    const dx = to.x - from.x
+    const dy = to.y - from.y
+    const lengthSq = dx * dx + dy * dy
+    const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1,
+      ((point.x - from.x) * dx + (point.y - from.y) * dy) / lengthSq))
+    const projected = at(t)
+    return { t, point: projected, distSq: distance(projected) }
+  }
+
+  let best = { t: 0, point: at(0), distSq: distance(from) }
+  const consider = (t: number) => {
+    const p = at(t)
+    const distSq = distance(p)
+    if (distSq < best.distSq) best = { t, point: p, distSq }
+  }
+  consider(1)
+  if (mode === 'arc') {
+    const offset = (1 - bulge * bulge) / (4 * bulge)
+    const cx = (from.x + to.x) / 2 - (to.y - from.y) * offset
+    const cy = (from.y + to.y) / 2 + (to.x - from.x) * offset
+    const sweep = 4 * Math.atan(bulge)
+    const angle = Math.sign(sweep) * (Math.atan2(point.y - cy, point.x - cx) - Math.atan2(from.y - cy, from.x - cx))
+    const turn = 2 * Math.PI
+    const t = ((angle % turn + turn) % turn) / Math.abs(sweep)
+    if (t <= 1) consider(t)
+    return best
+  }
+
+  const controls = mode === 'quadratic'
+    ? [from, from.handleOut ?? interpolatePoint(from, to, 0.5), to]
+    : [from, ...(mode === 'spline' ? splineControls(vertices, edgeIndex, closed) : [from.handleOut ?? from, to.handleIn ?? to]), to]
+  const degree = controls.length - 1
+  const weights = degree === 2 ? [1, 2, 1] : [1, 3, 3, 1]
+  const derivativeWeights = degree === 2 ? [1, 1] : [1, 2, 1]
+  const productWeights = degree === 2 ? [1, 3, 3, 1] : [1, 5, 10, 10, 5, 1]
+  const coefficients = Array<number>(2 * degree).fill(0)
+  // All roots of (B(t) - point) · B'(t) are needed; one sampled minimum can select the wrong branch.
+  for (let i = 0; i <= degree; i++) {
+    for (let j = 0; j < degree; j++) {
+      const weight = weights[i]! * derivativeWeights[j]! / productWeights[i + j]!
+      const dx = controls[j + 1]!.x - controls[j]!.x
+      const dy = controls[j + 1]!.y - controls[j]!.y
+      coefficients[i + j]! += weight * ((controls[i]!.x - point.x) * dx + (controls[i]!.y - point.y) * dy)
+    }
+  }
+  bernsteinRoots(coefficients).forEach(consider)
+  return best
+}
+
 export function nearestPathEdge(
   x: number,
   y: number,
   vertices: PathVertex[],
+  closed = true,
 ): { edgeIndex: number; point: Point2D; distSq: number } {
-  let bestDistSq = Infinity
-  let bestIndex = 0
-  let bestPoint: Point2D = vertices[0] ?? { x, y }
-
-  const sampleSegment = (ax: number, ay: number, bx: number, by: number, edgeIndex: number) => {
-    const dx = bx - ax
-    const dy = by - ay
-    const lenSq = dx * dx + dy * dy || 1
-    let t = ((x - ax) * dx + (y - ay) * dy) / lenSq
-    t = Math.max(0, Math.min(1, t))
-    const px = ax + t * dx
-    const py = ay + t * dy
-    const dSq = (x - px) ** 2 + (y - py) ** 2
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq
-      bestIndex = edgeIndex
-      bestPoint = { x: px, y: py }
-    }
-  }
-
-  const edgeCount = vertices.length
+  let best = { edgeIndex: 0, point: vertices[0] ?? { x, y }, distSq: Infinity }
+  const edgeCount = closed ? vertices.length : vertices.length - 1
   for (let i = 0; i < edgeCount; i++) {
-    const edgeFlat: Point2D[] = [{ x: vertices[i]!.x, y: vertices[i]!.y }]
-    sampleEdge(vertices, i, true, 16, (p) => edgeFlat.push(p))
-    for (let j = 1; j < edgeFlat.length; j++) {
-      const a = edgeFlat[j - 1]!
-      const b = edgeFlat[j]!
-      sampleSegment(a.x, a.y, b.x, b.y, i)
-    }
+    const hit = nearestPointOnPathEdge(vertices, i, { x, y }, closed)
+    if (hit.distSq < best.distSq) best = { edgeIndex: i, point: hit.point, distSq: hit.distSq }
   }
-
-  return { edgeIndex: bestIndex, point: bestPoint, distSq: bestDistSq }
+  return best
 }
 
 /** 是否可在边上插入新顶点（排除贴近已有顶点的情况） */
@@ -643,35 +730,75 @@ export function findEdgeInsertPoint(
   }
 }
 
-/**
- * 在边上插入顶点，将一条边拆成两条。
- * 若原边为曲线，插入后两段均变为直线（便于拖拽出角点）。
- */
+export function splitPathEdgeAt(
+  vertices: PathVertex[],
+  edgeIndex: number,
+  t: number,
+  closed = true,
+): PathVertex[] {
+  const edgeCount = closed ? vertices.length : vertices.length - 1
+  if (vertices.length < 2 || edgeIndex < 0 || edgeIndex >= edgeCount || t <= 0 || t >= 1) {
+    return vertices.map(cloneVertex)
+  }
+  const result = materializePathSplines(vertices, closed)
+  const from = result[edgeIndex]!
+  const to = result[(edgeIndex + 1) % result.length]!
+  const mode = getEdgeMode(from)
+  const inserted: PathVertex = { ...pathEdgePointAt(result, edgeIndex, t, closed), outgoing: mode }
+
+  if (mode === 'quadratic') {
+    const control = from.handleOut ?? interpolatePoint(from, to, 0.5)
+    from.handleOut = interpolatePoint(from, control, t)
+    inserted.handleOut = interpolatePoint(control, to, t)
+  } else if (mode === 'cubic') {
+    const cp1 = from.handleOut ?? from
+    const cp2 = to.handleIn ?? to
+    const a = interpolatePoint(from, cp1, t)
+    const b = interpolatePoint(cp1, cp2, t)
+    const c = interpolatePoint(cp2, to, t)
+    from.handleOut = a
+    inserted.handleIn = interpolatePoint(a, b, t)
+    inserted.handleOut = interpolatePoint(b, c, t)
+    to.handleIn = c
+  } else if (mode === 'arc') {
+    const angleQuarter = Math.atan(from.arcBulge ?? 0.25)
+    from.arcBulge = Math.tan(angleQuarter * t)
+    inserted.arcBulge = Math.tan(angleQuarter * (1 - t))
+  }
+  result.splice(edgeIndex + 1, 0, inserted)
+  return result
+}
+
 export function insertVertexOnPathEdge(
   vertices: PathVertex[],
   edgeIndex: number,
   point: Point2D,
+  closed = true,
 ): PathVertex[] {
-  const n = vertices.length
-  if (edgeIndex < 0 || edgeIndex >= n) return vertices.map(cloneVertex)
+  const edgeCount = closed ? vertices.length : vertices.length - 1
+  if (vertices.length < 2 || edgeIndex < 0 || edgeIndex >= edgeCount) return vertices.map(cloneVertex)
+  const hit = nearestPointOnPathEdge(vertices, edgeIndex, point, closed)
+  return splitPathEdgeAt(vertices, edgeIndex, hit.t, closed)
+}
 
-  const result = vertices.map(cloneVertex)
-  result.splice(edgeIndex + 1, 0, { x: point.x, y: point.y, outgoing: 'line' })
-
-  if (getEdgeMode(vertices[edgeIndex]!) !== 'line') {
-    result[edgeIndex] = stripCurveFields(result[edgeIndex]!)
+export function insertPatternPieceVertexOnEdge(
+  piece: PatternPiece,
+  edgeIndex: number,
+  point: Point2D,
+): PatternPiece {
+  const vertices = insertVertexOnPathEdge(piece.vertices, edgeIndex, point)
+  if (vertices.length === piece.vertices.length) return piece
+  return {
+    ...piece,
+    vertices,
+    ...(piece.edgeSeamAllowances ? {
+      edgeSeamAllowances: piece.edgeSeamAllowances.flatMap((entry) => {
+        if (entry.edgeIndex < edgeIndex) return [{ ...entry }]
+        if (entry.edgeIndex > edgeIndex) return [{ ...entry, edgeIndex: entry.edgeIndex + 1 }]
+        return [{ ...entry }, { ...entry, edgeIndex: edgeIndex + 1 }]
+      }),
+    } : {}),
   }
-
-  const toVertexIndex = edgeIndex + 2
-  if (toVertexIndex < result.length) {
-    const to = result[toVertexIndex]!
-    if (to.handleIn) {
-      const { handleIn: _, ...rest } = to
-      result[toVertexIndex] = rest
-    }
-  }
-
-  return result
 }
 
 /** 采样单边为折线（含起点） */

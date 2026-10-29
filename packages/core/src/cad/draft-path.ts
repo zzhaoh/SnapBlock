@@ -6,7 +6,6 @@ import {
   movePointPickVertex,
   moveVertex,
   nearestPathEdge,
-  sampleEdgePolyline,
   setEdgeMode,
   updateArcBulge,
   updateHandle,
@@ -48,7 +47,7 @@ export function polylineVertexToDraftPathVertex(
   if (v.outgoing === 'arc' && v.arcBulge !== undefined) {
     result.outgoing = 'arc'
     result.arcBulge = v.arcBulge
-  } else if (v.outgoing === 'cubic' || v.outgoing === 'quadratic') {
+  } else if (v.outgoing === 'cubic' || v.outgoing === 'quadratic' || v.outgoing === 'spline') {
     result.outgoing = v.outgoing
   } else if (Math.abs(v.bulge ?? 0) > 1e-9) {
     result.outgoing = 'arc'
@@ -179,37 +178,7 @@ export function nearestOpenPathEdge(
   y: number,
   vertices: PathVertex[],
 ): { edgeIndex: number; point: Point2D; distSq: number } {
-  let bestDistSq = Infinity
-  let bestIndex = 0
-  let bestPoint: Point2D = vertices[0] ?? { x, y }
-
-  const sampleSegment = (ax: number, ay: number, bx: number, by: number, edgeIndex: number) => {
-    const dx = bx - ax
-    const dy = by - ay
-    const lenSq = dx * dx + dy * dy || 1
-    let t = ((x - ax) * dx + (y - ay) * dy) / lenSq
-    t = Math.max(0, Math.min(1, t))
-    const px = ax + t * dx
-    const py = ay + t * dy
-    const dSq = (x - px) ** 2 + (y - py) ** 2
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq
-      bestIndex = edgeIndex
-      bestPoint = { x: px, y: py }
-    }
-  }
-
-  const edgeCount = Math.max(0, vertices.length - 1)
-  for (let i = 0; i < edgeCount; i++) {
-    const polyline = sampleEdgePolyline(vertices, i, false, 16)
-    for (let j = 1; j < polyline.length; j++) {
-      const a = polyline[j - 1]!
-      const b = polyline[j]!
-      sampleSegment(a.x, a.y, b.x, b.y, i)
-    }
-  }
-
-  return { edgeIndex: bestIndex, point: bestPoint, distSq: bestDistSq }
+  return nearestPathEdge(x, y, vertices, false)
 }
 
 export function findOpenEdgeInsertPoint(
@@ -269,8 +238,8 @@ export function insertDraftPathVertex(
   edgeIndex: number,
   point: Point2D,
 ): CadEntity | null {
-  return mutateDraftPathVertices(entity, (vertices) =>
-    insertVertexOnPathEdge(vertices, edgeIndex, point),
+  return mutateDraftPathVertices(entity, (vertices, closed) =>
+    insertVertexOnPathEdge(vertices, edgeIndex, point, closed),
   )
 }
 

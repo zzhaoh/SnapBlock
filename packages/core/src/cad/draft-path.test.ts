@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   createLineEntity,
+  createPolylineEntity,
+  pathEdgePointAt,
   DEFAULT_LAYER_IDS,
   draftEntityToPath,
   findOpenEdgeInsertPoint,
@@ -52,6 +54,32 @@ describe('draft-path', () => {
     if (restored.type === 'line') {
       expect(restored.start.x).toBeCloseTo(1)
       expect(restored.end.x).toBeCloseTo(8)
+    }
+  })
+
+  it('preserves open spline geometry and round-trips its cubic controls after insertion', () => {
+    const entity = createPolylineEntity([
+      { x: 0, y: 0, outgoing: 'spline' }, { x: 10, y: 0, outgoing: 'spline' },
+      { x: 14, y: 8 },
+    ], false, DEFAULT_LAYER_IDS.construction)
+    const path = draftEntityToPath(entity)!
+    expect(path.vertices[0]!.outgoing).toBe('spline')
+    const point = pathEdgePointAt(path.vertices, 0, 0.3, false)
+    const result = insertDraftPathVertex(entity, 0, point)!
+    const next = draftEntityToPath(result)!
+    expect(next.vertices).toHaveLength(4)
+    expect(next.vertices[0]!.outgoing).toBe('cubic')
+    expect(next.vertices[1]!.outgoing).toBe('cubic')
+    for (let i = 0; i <= 50; i++) {
+      const t = i / 50
+      const expected = pathEdgePointAt(path.vertices, 0, 0.3 * t, false)
+      const actual = pathEdgePointAt(next.vertices, 0, t, false)
+      expect(actual.x).toBeCloseTo(expected.x, 7)
+      expect(actual.y).toBeCloseTo(expected.y, 7)
+      const unchanged = pathEdgePointAt(next.vertices, 2, t, false)
+      const original = pathEdgePointAt(path.vertices, 1, t, false)
+      expect(unchanged.x).toBeCloseTo(original.x, 7)
+      expect(unchanged.y).toBeCloseTo(original.y, 7)
     }
   })
 })

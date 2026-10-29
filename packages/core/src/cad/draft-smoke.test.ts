@@ -141,7 +141,12 @@ describe('draft smoke: join & convert to piece', () => {
     const circle = createCircleEntity({ x: 5, y: 5 }, 3, DEFAULT_LAYER_IDS.construction)
     const batch = convertDraftEntitiesToPieces([circle])
     expect(batch.pieces).toHaveLength(1)
-    expect(batch.pieces[0]!.vertices.length).toBeGreaterThanOrEqual(12)
+    expect(batch.pieces[0]!.vertices).toHaveLength(4)
+    for (const vertex of batch.pieces[0]!.vertices) {
+      expect(vertex.outgoing).toBe('arc')
+      expect(vertex.arcBulge).toBeCloseTo(Math.tan(Math.PI / 8), 12)
+      expect(Math.hypot(vertex.x - 5, vertex.y - 5)).toBeCloseTo(3, 12)
+    }
   })
 
   it('convert + remove drafts via replace command preserves pieces on undo', () => {

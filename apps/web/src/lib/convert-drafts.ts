@@ -51,10 +51,7 @@ export function convertSelectedDraftsToPiecesAction(
   const baseIndex = beforePieces.length
   const customName = options?.pieceName?.trim()
   const namePrefix = customName || '图形'
-  const batch = convertDraftEntitiesToPieces(targets, {
-    namePrefix,
-    circleSegments: 48,
-  })
+  const batch = convertDraftEntitiesToPieces(targets, { namePrefix })
 
   if (batch.pieces.length === 0) {
     const reason = batch.skipped[0]?.reason ?? 'unsupported'

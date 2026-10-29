@@ -12,11 +12,11 @@ import {
   createReplaceAllPiecesCommand,
   flattenVertices,
   getEdgeModeAt,
-  insertVertexOnPathEdge,
+  insertPatternPieceVertexOnEdge,
   moveVertex,
   piecesToWorldSpace,
   setEdgeMode,
-  splitPolygonBySegment,
+  splitPatternPieceBySegment,
   movePointPickVertex,
   setEdgeLength,
   setArcAngleDeg,
@@ -936,10 +936,7 @@ export const usePatternStore = defineStore('pattern', () => {
       (pieces) =>
         pieces.map((piece) => {
           if (piece.id !== pieceId) return piece
-          return {
-            ...piece,
-            vertices: insertVertexOnPathEdge(piece.vertices, afterIndex, point),
-          }
+          return insertPatternPieceVertexOnEdge(piece, afterIndex, point)
         }),
       { command: true, before },
     )
@@ -955,10 +952,7 @@ export const usePatternStore = defineStore('pattern', () => {
     updatePieces((pieces) =>
       pieces.map((piece) => {
         if (piece.id !== pieceId) return piece
-        return {
-          ...piece,
-          vertices: insertVertexOnPathEdge(piece.vertices, edgeIndex, point),
-        }
+        return insertPatternPieceVertexOnEdge(piece, edgeIndex, point)
       }),
     )
     selectedPieceIds.value = [pieceId]
@@ -978,10 +972,7 @@ export const usePatternStore = defineStore('pattern', () => {
       (pieces) =>
         pieces.map((piece) => {
           if (piece.id !== pieceId) return piece
-          return {
-            ...piece,
-            vertices: insertVertexOnPathEdge(piece.vertices, edgeIndex, point),
-          }
+          return insertPatternPieceVertexOnEdge(piece, edgeIndex, point)
         }),
       { command: true, before },
     )
@@ -1241,32 +1232,28 @@ export const usePatternStore = defineStore('pattern', () => {
     const piece = editablePieces.value.find((p) => p.id === pieceId)
     if (!piece) return false
 
-    const flat = flattenVertices(piece.vertices)
-    const result = splitPolygonBySegment(flat, cutA, cutB)
+    const result = splitPatternPieceBySegment(piece, cutA, cutB)
     if (!result) return false
 
     const before = clonePieces(cadEngine.value.toPatternPieces())
-    const [polyA, polyB] = result
-    const bbA = boundingBox(polyA)
-    const bbB = boundingBox(polyB)
-    const gap = 20
-    const polyBShifted = polyB.map((p) => ({ x: p.x + bbA.maxX - bbB.minX + gap, y: p.y }))
+    const [partA, partB] = result
+    const bbA = boundingBox(flattenVertices(partA.vertices))
+    const bbB = boundingBox(flattenVertices(partB.vertices))
+    const dx = bbA.maxX - bbB.minX + 20
 
     const baseName = piece.name
     const idA = `${pieceId}-a-${Date.now()}`
     const idB = `${pieceId}-b-${Date.now()}`
     const newPieces: PatternPiece[] = [
+      { ...partA, id: idA, name: `${baseName} A` },
       {
-        ...piece,
-        id: idA,
-        name: `${baseName} A`,
-        vertices: polyA.map((p) => ({ x: p.x, y: p.y })),
-      },
-      {
-        ...piece,
+        ...partB,
         id: idB,
         name: `${baseName} B`,
-        vertices: polyBShifted.map((p) => ({ x: p.x, y: p.y })),
+        vertices: translateVertices(partB.vertices, dx, 0),
+        ...(partB.structurePoints ? {
+          structurePoints: partB.structurePoints.map((point) => ({ ...point, x: point.x + dx })),
+        } : {}),
       },
     ]
 
