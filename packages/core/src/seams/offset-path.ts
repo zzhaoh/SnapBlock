@@ -75,11 +75,6 @@ function joinCorner(
   const bevelA = { x: vertex.x + n1.x * allowanceIn, y: vertex.y + n1.y * allowanceIn }
   const bevelB = { x: vertex.x + n2.x * allowanceOut, y: vertex.y + n2.y * allowanceOut }
 
-  const cross = tanIn.x * tanOut.y - tanIn.y * tanOut.x
-  const isConvex = clockwise ? cross < 0 : cross > 0
-
-  if (!isConvex) return [bevelA, bevelB]
-
   const miter = intersectLines(bevelA, tanIn, bevelB, tanOut)
   if (!miter) return [bevelA]
 
@@ -132,7 +127,7 @@ export function offsetPathVertices(
       ...joinCorner(vertex, tanIn, tanOut, allowancePrev, allowance, clockwise, miterLimit),
     )
 
-    for (let j = 1; j < samples.length; j++) {
+    for (let j = 1; j < samples.length - 1; j++) {
       const pt = samples[j]!
       const tan = tangentAt(samples, j)
       if (Math.abs(allowance) < 1e-9) {
@@ -154,6 +149,7 @@ function dedupeAdjacent(points: Point2D[], eps = 1e-6): Point2D[] {
     const last = out[out.length - 1]!
     if (Math.hypot(p.x - last.x, p.y - last.y) > eps) out.push(p)
   }
+  if (out.length > 1 && Math.hypot(out[0]!.x - out[out.length - 1]!.x, out[0]!.y - out[out.length - 1]!.y) <= eps) out.pop()
   return out
 }
 

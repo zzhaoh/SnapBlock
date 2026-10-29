@@ -14,6 +14,7 @@ export const router = createRouter({
       component: () => import('@/views/EditorView.vue'),
       props: true,
     },
+    { path: '/cloud', name: 'cloud', component: () => import('@/views/CloudView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

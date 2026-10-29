@@ -60,7 +60,6 @@ const {
   selectedStructurePointId,
   cutLineStart,
   curveDrawMode,
-  activeGarmentLabel,
   snapEnabled,
   activeSnap,
   showGrid,
@@ -70,7 +69,6 @@ const {
   showSeamAllowance,
   validationByPieceId,
 } = storeToRefs(store)
-const { currentProject } = storeToRefs(projectStore)
 const { activeMirrorLineId } = storeToRefs(store)
 const showCutLine = computed(
   () => showSeamAllowance.value && (seamLineView.value === 'both' || seamLineView.value === 'cut'),
@@ -654,7 +652,7 @@ const contentBounds = computed(() => {
     maxX = Math.max(maxX, bb.maxX)
     maxY = Math.max(maxY, bb.maxY)
   }
-  return { minX, minY, width: maxX - minX + 40, height: maxY - minY + 40 }
+  return { minX, minY, width: Math.max(maxX - minX, 1), height: Math.max(maxY - minY, 1) }
 })
 
 function getStage(): Stage | null {
@@ -701,11 +699,11 @@ function fitToView() {
   const padding = 60
   const sx = (cw - padding) / width
   const sy = (ch - padding) / height
-  const s = Math.min(sx, sy, 2.5)
+  const s = Math.max(0.2, Math.min(sx, sy, 40))
   scale.value = s
   offset.value = {
-    x: padding / 2 - minX * s,
-    y: padding / 2 - minY * s,
+    x: (cw - width * s) / 2 - minX * s,
+    y: (ch - height * s) / 2 - minY * s,
   }
   redrawStage()
 }

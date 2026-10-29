@@ -61,6 +61,10 @@ async function importProject() {
     const json = await importProjectViaPlatform()
     if (!json) return
     projectStore.importProject(json)
+    const project = projectStore.currentProject
+    if (project) {
+      router.push({ name: 'editor', params: { id: project.id } })
+    }
   } catch {
     alert('项目文件无效')
   }

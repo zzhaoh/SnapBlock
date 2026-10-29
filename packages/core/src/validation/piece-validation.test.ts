@@ -116,6 +116,40 @@ describe('validatePatternPiece', () => {
   })
 })
 
+describe('bikini cup geometry', () => {
+  const w = 12
+  const h = 14
+
+  function cup(side: 'left' | 'right'): PatternPiece {
+    const sign = side === 'left' ? -1 : 1
+    return {
+      id: `cup-${side}`,
+      name: side === 'left' ? '左杯' : '右杯',
+      vertices: [
+        {
+          x: sign * w,
+          y: 0,
+          handleIn: { x: sign * w * 0.9, y: h * 0.05 },
+        },
+        { x: 0, y: 0 },
+        {
+          x: 0,
+          y: h,
+          outgoing: 'cubic',
+          handleOut: { x: sign * w * 0.58, y: h * 0.55 },
+        },
+      ],
+    }
+  }
+
+  it('left and right cups are valid without self-intersection', () => {
+    for (const piece of [cup('left'), cup('right')]) {
+      const result = validatePatternPiece(piece, { checkSeam: true, defaultSeamAllowance: 1 })
+      expect(result.valid, `${piece.name}: ${result.issues.map((i) => i.code).join(', ')}`).toBe(true)
+    }
+  })
+})
+
 describe('buildPieceMeasurementReport', () => {
   it('sums edge lengths as perimeter', () => {
     const piece: PatternPiece = {

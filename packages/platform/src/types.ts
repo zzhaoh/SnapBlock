@@ -36,6 +36,9 @@ export interface PlatformAPI {
   /** 导出项目文件（浏览器：下载；桌面：保存对话框） */
   exportProjectFile(filename: string, content: string): Promise<void>
 
+  /** 导出 DXF 文件（浏览器：下载；桌面：保存对话框） */
+  exportDxfFile(filename: string, content: string): Promise<void>
+
   /** 导入项目文件（浏览器：file input；桌面：打开对话框） */
   importProjectFile(): Promise<string | null>
 }
@@ -49,4 +52,21 @@ export function normalizeProjectFilename(name: string): string {
   return base.endsWith('.snapblock.json') || base.endsWith('.json')
     ? base
     : `${base}${SNAPBLOCK_FILE_EXTENSION}`
+}
+
+export const DXF_MIME = 'image/vnd.dxf'
+
+/** DXF 文件名始终为单个安全文件名，不把项目名中的分隔符解释为路径。 */
+export function normalizeDxfFilename(name: string): string {
+  let base = name.trim()
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/[.\s]+$/, '')
+    .replace(/\.dxf$/i, '')
+    .replace(/[.\s]+$/, '') || 'project'
+
+  // Windows 设备名即使带扩展名也不可作为普通文件保存。
+  if (/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(base)) {
+    base = `_${base}`
+  }
+  return `${base}.dxf`
 }

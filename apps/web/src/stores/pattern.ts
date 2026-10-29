@@ -235,7 +235,7 @@ export const usePatternStore = defineStore('pattern', () => {
     const b = getBlockById(garment.blockId)
     params.value =
       Object.keys(garment.params).length > 0
-        ? { ...garment.params }
+        ? { ...b?.defaultParams, ...garment.params }
         : { ...(b?.defaultParams ?? {}) }
     isUserEdited.value = garment.isUserEdited
 

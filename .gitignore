@@ -20,3 +20,20 @@ docs/PATTERN_CAD_FEATURES.md
 # 根目录临时截图
 example-com-screenshot.png
 sidebar-*.png
+
+# 后端虚拟环境、运行数据与本地配置
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.private-media/
+staticfiles/
+*.sqlite3
+celerybeat-schedule*
+!**/.env.example
+
+.pnpm-store/
+/apps/backend/
+/apps/pattern-engine/

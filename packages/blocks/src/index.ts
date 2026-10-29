@@ -12,12 +12,17 @@ export type { SwimSkirtParams } from './swim/swim-skirt.js'
 export type { SwimCoverUpParams } from './swim/swim-cover-up.js'
 export type { HighWaistLeggingsParams } from './yoga/high-waist-leggings.js'
 
+function register<T extends Record<string, number>>(block: BlockDefinition<T>): BlockDefinition {
+  return {...block, generate: (measurements, params, fabric) =>
+    block.generate(measurements, {...block.defaultParams, ...params}, fabric)}
+}
+
 export const ALL_BLOCKS: BlockDefinition[] = [
-  highWaistLeggings,
-  bikiniTop,
-  bikiniBottom,
-  swimSkirt,
-  swimCoverUp,
+  register(highWaistLeggings),
+  register(bikiniTop),
+  register(bikiniBottom),
+  register(swimSkirt),
+  register(swimCoverUp),
 ]
 
 export function getBlockById(id: string): BlockDefinition | undefined {

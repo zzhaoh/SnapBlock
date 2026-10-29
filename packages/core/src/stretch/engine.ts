@@ -20,31 +20,19 @@ export function applyEase(bodyGirth: number, fabric: FabricPreset): number {
   return bodyGirth * (1 - ease.ratio)
 }
 
-/**
- * 裁片围度 = 目标围度 / 拉伸率
- * stretchRatio 0.75 表示面料可拉伸，裁片需缩小
- */
-export function cutGirth(target: number, stretchRatio: number): number {
-  if (stretchRatio <= 0) throw new Error('stretchRatio must be positive')
-  return target / stretchRatio
+/** Explicit wearing extension, not the fabric's maximum stretch capacity. */
+export function cutGirth(target: number, wearingExtension: number): number {
+  if (!Number.isFinite(wearingExtension) || wearingExtension < 0) throw new Error('wearingExtension must be non-negative')
+  return target / (1 + wearingExtension)
 }
 
-/**
- * 一步计算：人体围度 → 裁片宽度（半围时除以 2）
- */
-export function bodyToCutWidth(
-  bodyGirth: number,
-  fabric: FabricPreset,
-  half = true,
-): number {
-  const target = applyEase(bodyGirth, fabric)
-  const cut = cutGirth(target, fabric.stretchWidth)
+/** Ease already defines relaxed girth; do not apply maximum stretch a second time. */
+export function bodyToCutWidth(bodyGirth: number, fabric: FabricPreset, half = true): number {
+  const cut = applyEase(bodyGirth, fabric)
   return half ? cut / 2 : cut
 }
 
-/**
- * 纵向：裤长等需考虑纵向拉伸
- */
-export function bodyToCutLength(bodyLength: number, fabric: FabricPreset): number {
-  return cutGirth(bodyLength, fabric.stretchLength)
+/** Preserve length until a separate longitudinal wearing-ease policy is provided. */
+export function bodyToCutLength(bodyLength: number, _fabric: FabricPreset): number {
+  return bodyLength
 }

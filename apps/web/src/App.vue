@@ -18,7 +18,10 @@ onMounted(() => {
         <span class="logo">SnapBlock</span>
         <span class="tagline">选 block · 调参数 · 即改即看</span>
       </RouterLink>
-      <span v-if="runtimeLabel" class="runtime-tag">{{ runtimeLabel }}</span>
+      <nav class="header-links">
+        <RouterLink v-if="runtimeLabel === '浏览器'" to="/cloud">AI 打版 · 云端账户</RouterLink>
+        <span v-if="runtimeLabel" class="runtime-tag">{{ runtimeLabel }}</span>
+      </nav>
     </header>
     <RouterView class="app-body" />
   </div>
@@ -60,6 +63,9 @@ onMounted(() => {
   font-size: 12px;
   color: var(--text-muted);
 }
+
+.header-links { display: flex; align-items: center; gap: 16px; font-size: 13px; }
+.header-links a { color: var(--accent); text-decoration: none; }
 
 .runtime-tag {
   font-size: 11px;

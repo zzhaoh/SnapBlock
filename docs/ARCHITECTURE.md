@@ -6,7 +6,7 @@
 
 ## 1. 架构总览
 
-SnapBlock 采用 **pnpm Monorepo**，将「打版算法」与「版型数据」从 UI 中剥离，便于复用与测试。
+SnapBlock 前端位于 `D:\SnapBlock`，保留 **pnpm Monorepo**，将「打版算法」与「版型数据」从 UI 中剥离，便于复用与测试。`apps/web`、`apps/desktop` 与 `packages/core`、`packages/blocks`、`packages/platform` 留在该仓库；后端已迁至 `D:\SnapBlock-Backend`，其独立 pnpm workspace 仅包含 `apps/pattern-engine`。
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -33,15 +33,17 @@ SnapBlock 采用 **pnpm Monorepo**，将「打版算法」与「版型数据」�
 | 层级 | 技术 | 说明 |
 |------|------|------|
 | 客户端 | 静态 SPA | Vite 构建为 HTML/JS/CSS，可部署到任意静态托管 |
-| 应用服务 | **无** | 没有 Node/Java 等独立 API 服务 |
-| 数据库 | **无** | 未使用任何 DB；状态仅在浏览器内存 |
-| 前后端通信 | **无 HTTP API** | 不发起打版相关的 REST/GraphQL 请求 |
+| 应用服务 | Django + DRF | 用户、云项目、订单、额度和内部运营后台 |
+| AI Worker | Celery + LangGraph | 图片分析、人工确认、生成与检查点恢复 |
+| 数据库 | PostgreSQL | Django 业务表和 LangGraph 检查点；Redis 仅为队列 |
+| 文件 | OSS 私有存储 | 参考图和生成结果；开发模式可用私有本地目录 |
+| 前后端通信 | 同站点 REST API | `/api/`；可撤销 Session、CSRF 与对象归属校验 |
 
-打版计算在**用户浏览器主线程**同步完成，延迟极低，适合「即改即看」的交互；代价是无法多端同步、刷新页面后参数丢失。
+本地打版计算仍在浏览器进行，平台存储保留本地工作区。云服务是可选能力，不影响离线编辑。Node 程序不是第二套业务后端，仅复用现有 TypeScript 引擎。
 
-### 1.2 与未来后端的边界
+### 1.2 本地与后端的边界
 
-若后续增加后端，建议职责划分：
+当前职责划分：
 
 | 职责 | 建议归属 |
 |------|----------|
@@ -49,7 +51,19 @@ SnapBlock 采用 **pnpm Monorepo**，将「打版算法」与「版型数据」�
 | 用户、项目、历史版本、云端版型库 | 后端 + 数据库 |
 | 重型导出（DXF 排版、PDF 工艺单） | 可先浏览器，量大再迁服务端 |
 
-当前代码**未预留** API 客户端层；扩展时可在 `apps/web` 增加 `services/` 或在 monorepo 新建 `apps/api`。
+API 客户端位于 `apps/web/src/services/cloud.ts`，云工作台位于 `views/CloudView.vue`；后端位于 `D:\SnapBlock-Backend\apps\backend`，Python 子目录布局不变，下节源码路径均相对该目录。部署和外部验收前提见 `D:\SnapBlock\README.md`；部署配置统一位于后端仓库。
+
+### 1.3 后端源码职责边界
+
+- `api/`：WSGI、URL 路由、请求/响应序列化、HTTP 接口、TOTP 运营后台。
+- `worker/`：Worker 入口、异步任务、模型调用与 LangGraph 工作流执行。
+- `beat/`：Beat 入口及周期时间表；只投递任务名称，不导入 Worker 执行代码。
+- `service/`：共享 Django 模型、数据库迁移、认证、账务、项目、任务提交与确认、供应商和存储接入、Node 协议桥接。
+- `config/`：共用 Django 配置及 Celery 应用工厂；不在包导入时注册任务。
+
+API 通过 `service/jobs.py` 在数据库事务中提交任务与 Outbox，不直接调用 Worker；Worker 执行 `worker/ai.py` 中的工作流，并复用共享业务规则。API 和 Beat 的入口不会加载模型调用 SDK 或 LangGraph 执行代码。三个服务仍共用一个镜像，并非三套数据库或独立微服务。
+
+模型的 Django app label 继续为 `service`，表名、权限标识、迁移文件和既有 LangGraph 节点名均保留。Celery 通过显式任务名称 `service.tasks.*` 兼容拆分前的队列消息；该名称是消息协议标识，实际 Python 实现位于 `worker/tasks.py`。
 
 ---
 
@@ -87,26 +101,51 @@ sequenceDiagram
 
 | 数据 | 存放 | 生命周期 |
 |------|------|----------|
-| 当前 Block ID | `pattern.blockId` | 内存，刷新丢失 |
+| 当前 Block ID | 活动服装与 `pattern.blockId` | 随平台工作区保存 |
 | 人体尺寸 | `pattern.measurements` | 默认 `DEFAULT_MEASUREMENTS`，可改 |
 | 款式参数 | `pattern.params` | 切换 Block 时 `resetParams` |
 | 面料 | `pattern.fabricId` | 映射到 `DEFAULT_FABRICS` |
 | 缝份 | `seamAllowance`, `showSeamAllowance` | 仅影响预览，不回写 Block |
-| 生成裁片 | `pieces` (computed) | 每次派生，不持久化 |
+| 生成裁片 | `pieces` 与服装 `editablePieces` | 参数化派生或持久化手工编辑裁片 |
 
-### 2.3 数据库说明（明确：当前无）
+### 2.3 数据库与可靠任务
 
-本项目 **0.1 未接入任何数据库**，包括但不限于：
+- `User`、`SMSChallenge`、`RateBucket`：手机号账号、一次性验证码摘要、数据库频控。
+- `Plan`、`Order`、`Subscription`：商品配置、订单快照、有效期；不将支付成功等同于自动续费签约。
+- `CreditGrant`、`CreditLedger`、`PaymentEvent`：额度批次、预占/结算/释放流水、幂等支付事件。
+- `Project`、`ProjectVersion`：云项目与最近 20 版快照，更新必须匹配 `expected_revision`。
+- `Asset`、`Job`、`ModelCall`、`Outbox`：私有图片、任务、供应商费用与事务发件箱。
+- `PromptVersion`、`AuditLog`：提示词快照与关键业务操作审计。
 
-- 关系型：PostgreSQL、MySQL、SQLite
-- 文档型：MongoDB
-- 浏览器端：IndexedDB / localStorage（也未用于业务数据）
+业务迁移由 Django 管理；`initialize_service` 创建 LangGraph PostgreSQL 检查点表、角色及未上架示例套餐。正式环境不允许 SQLite，测试环境才可用。
 
-因此不存在 ORM、迁移脚本、连接池等基础设施。若产品需要「保存打版方案」，可选路径：
+同一账户的额度和订单写操作首先锁住用户行；任务和 Outbox 同事务创建。投递采用至少一次语义，Worker 用 PostgreSQL advisory lock 防止同一任务并发推进，最终保存与扣费按任务 ID 幂等。等待人工确认时释放 Worker，确认后通过检查点恢复；超时、取消、最终失败释放预占额度。Redis 不是账务真相来源。
 
-1. **短期**：`localStorage` 或下载 JSON 文件（纯前端）。
-2. **中期**：新增 `apps/api` + PostgreSQL，存 `projects`、`snapshots`。
-3. **长期**：版型块元数据也可入库，但 `generate()` 逻辑仍建议以代码包形式版本化发布。
+### 2.4 图片 AI 与 Node 协议
+
+```text
+上传已授权图片 + 人体尺寸 + 面料
+  → 千问视觉 API → Pydantic / JSON Schema → 模板生成及几何预检
+  → LangGraph interrupt → 用户确认或修改参数
+  → Command(resume=...) → Node 固定程序 → 项目 / SVG / 校验报告
+  → 私有文件保存 + 项目版本 + 额度结算 → Vue 本地编辑
+```
+
+`D:\SnapBlock-Backend\apps\pattern-engine` 的 `--catalog` 输出模板、面料及版本化请求 Schema；Python 与 Node 共用此契约。协议单位为 cm，禁止未知字段、重复模板、超范围参数；输入 128KB、输出 4MB、调用超时 25 秒，Node 堆限制 256MB。模型只能选择白名单模板和参数，不能执行脚本。项目保存协议、模板、引擎和提示词版本及确认参数。
+
+目前检查几何、泳裤裆边、左右杯及里布配对；不能声称已覆盖全部抽褶、松量、工艺或穿着合体性。真实模型评测与制版师试样验收仍是上线门槛。
+
+### 2.5 HTTP 接口
+
+- `/api/auth/session/`、`sms/`、`login/`、`logout/`：Session 与验证码；匿名登录也要求 CSRF。
+- `/api/plans/`、`orders/`、`orders/{id}/reconcile/`：套餐、下单、主动查单。
+- `/api/projects/`、`projects/{id}/versions/`：云项目及历史版本。
+- `/api/assets/`、`assets/{id}/`：图片列表、上传、私有读取、删除。
+- `/api/jobs/`、`jobs/{id}/confirm/`、`jobs/{id}/cancel/`：生成、确认与取消。
+- `/api/payments/{wechat|alipay}/notify/`：验签回调，核对商户、订单、金额及币种。
+- `/admin/`：强制 TOTP 的内部后台；运营、客服、财务分权。
+
+图片删除采用 tombstone，先禁止读取并取消任务，再由 Beat 调度、Worker 清理文件与检查点；云项目需单独删除。首次上传后即使任务创建失败，也能从图片列表删除参考图。
 
 ---
 
@@ -275,22 +314,40 @@ piecesWithSeam = pieces + offsetPolygon (可选)
 ## 4. 构建与依赖关系
 
 ```
-snapblock (root)
+D:\SnapBlock（前端 workspace）
 ├── apps/web
 │   ├── @snapblock/blocks (workspace)
 │   └── @snapblock/core (workspace)
 └── packages/blocks
     └── @snapblock/core (workspace)
+
+D:\SnapBlock-Backend（独立 workspace）
+└── apps/pattern-engine
 ```
+
+前端命令（在 `D:\SnapBlock` 执行）：
 
 | 命令 | 行为 |
 |------|------|
 | `pnpm dev` | 仅启动 `@snapblock/web` |
 | `pnpm test` | 仅 `@snapblock/core` Vitest |
-| `pnpm build` | 递归构建所有带 `build` 脚本的包 |
-| `pnpm type-check` | 全工作区 `tsc --noEmit` / `vue-tsc` |
+| `pnpm build` | 递归构建前端工作区中带 `build` 脚本的包，不包含后端引擎 |
+| `pnpm type-check` | 前端工作区 `tsc --noEmit` / `vue-tsc` |
 
-TypeScript 基线配置：`tsconfig.base.json`（`strict`、ES2022、ESM）。
+前端 TypeScript 基线配置：`tsconfig.base.json`（`strict`、ES2022、ESM）。
+
+后端命令（在 `D:\SnapBlock-Backend` 执行；Node.js ≥ 22.9、pnpm 10.33.0）：
+
+| 命令 | 行为 |
+|------|------|
+| `pnpm install --frozen-lockfile` | 首次安装独立 workspace 的引擎依赖 |
+| `pnpm build` | 构建 `apps/pattern-engine` |
+| `pnpm test` | 测试引擎 |
+| `pnpm type-check` | 检查引擎 JavaScript |
+
+引擎构建默认直接读取平级 `../SnapBlock/packages/core/src` 与 `../SnapBlock/packages/blocks/src`，不把前端包纳入后端 workspace。可在后端根 `.env` 配置 `SNAPBLOCK_FRONTEND_DIR` 覆盖前端目录；相对路径从后端仓库根计算。Docker Compose 同样通过该变量提供额外的 `frontend` 构建上下文。构建后引擎运行不依赖前端源码；共享算法的许可证与公开范围仍待决定。
+
+Python 的 `uv --project apps/backend` 相关命令及本地启动命令 `uv run --project apps/backend --env-file .env python apps/backend/manage.py runserver 127.0.0.1:8000` 均在 `D:\SnapBlock-Backend` 执行；前端另开终端在 `D:\SnapBlock` 执行 `pnpm dev`，Vite 代理至 8000 的配置不变。
 
 ---
 
@@ -315,11 +372,18 @@ Block 内 `params[key]` 与 schema 的 `key` 一一对应；改 UI 即改 `gener
 
 ## 6. 测试策略
 
+客户端测试在 `D:\SnapBlock` 执行；下表的 `pattern-engine`、`backend` 与 PostgreSQL / Redis 集成测试在 `D:\SnapBlock-Backend` 执行。
+
 | 范围 | 方式 | 覆盖 |
 |------|------|------|
 | `core` 拉伸引擎 | Vitest 单元测试 | `targetGirth`、`cutGirth`、`bodyToCutWidth` |
 | `blocks` | 暂无 | 可对固定 measurements 快照顶点 |
-| `web` | 暂无 | 可引入 Vitest + Vue Test Utils 或 E2E |
+| `web` | TypeScript / Vite + 浏览器验证 | 本地编辑与云工作台入口 |
+| `pattern-engine` | Node test runner | 模板真实生成、协议拒绝、几何与配对边 |
+| `backend` | pytest / pytest-django | CSRF、越权、支付签名、幂等、退款、费用预算、失败补偿 |
+| PostgreSQL / Redis | 隔离集成测试 | 并发额度、支付重复回调、实际投递、持久检查点恢复与清理 |
+
+`D:\SnapBlock-Backend\.github\workflows\verify.yml` 测试 Python 和引擎；`D:\SnapBlock\.github\workflows\verify.yml` 仅测试和构建客户端。
 
 算法包保持纯函数，是测试投入性价比最高的层级。
 
@@ -327,8 +391,10 @@ Block 内 `params[key]` 与 schema 的 `key` 一一对应；改 UI 即改 `gener
 
 ## 7. 安全与性能（当前）
 
-- **无鉴权**：静态页面，无用户体系。
-- **无敏感数据上传**：人体尺寸不上传服务器。
+- **认证**：Web Session、CSRF、生产 Secure/HttpOnly Cookie；后台 TOTP；所有云对象检查 owner。
+- **数据**：仅主动使用云功能时上传图片/尺寸；重新编码图片以去除 EXIF。密钥仅在服务器，图片默认不用于训练。
+- **账务**：回调验签、订单快照和数据库唯一约束；退款及补偿走业务服务，流水只读。
+- **成本与资源**：每任务调用次数、估算预算和恢复次数有上限；未知供应商费用保留估算，不视作免费调用；容器设置内存/CPU/PID 限制。
 - **计算量**：Block 仅生成少量多边形，单次 `generate` 在毫秒级；主线程足够。
 - **若裁片/顶点数量大增**：可考虑 Web Worker 调用 `generate`，或 WASM 编译 `core`。
 
@@ -341,11 +407,13 @@ Block 内 `params[key]` 与 schema 的 `key` 一一对应；改 UI 即改 `gener
 | 参数化打版 | ✅ | 本地同步 |
 | 双线品类 UI | ✅ | swim / yoga |
 | 缝份预览 | ✅ | 简化 offset |
-| 裁片导出 | ❌ | |
-| 项目保存 | ❌ | 无 DB / 无 localStorage |
-| 后端 API | ❌ | |
-| 数据库 | ❌ | |
-| 用户账号 | ❌ | |
+| 裁片导出 | 已实现 | 当前服装客户端 DXF，毫米 1:1；编码依赖仅在 web，平台层负责下载/保存；非完整 AAMA/ASTM 交换 |
+| 项目保存 | ✅ | 本地工作区 + 可选云项目版本 |
+| 后端 API | ✅ | Django / DRF，需单独部署 |
+| 数据库 | ✅ | PostgreSQL；SQLite 仅供测试 |
+| 用户账号 | ✅ | 手机验证码，真实短信需配置 |
+| 图片 AI | 试样链路 | 两类模板；真实模型及专业验收待完成 |
+| 支付订阅 | 商业链路 | 手动续费；真实商户联调待完成 |
 
 ---
 
@@ -365,4 +433,4 @@ Block 内 `params[key]` 与 schema 的 `key` 一一对应；改 UI 即改 `gener
 - 架构与实现原理：本文 `docs/ARCHITECTURE.md`  
 - 开发计划总览：`docs/PATTERN_CAD_FEATURES.md`；绘图模块详案：`docs/plans/DRAWING.md`  
 
-当引入后端或数据库时，应在本文件 **§1.1、§2.3** 增补实际技术选型（框架、表结构、API 列表），并同步更新 `docs/plans/INFRASTRUCTURE.md` 与 README 的「技术栈」表。
+后端部署配置均已迁至 `D:\SnapBlock-Backend` 的相同相对路径：`deploy/`、`compose.yaml`、`compose.production.yaml`、`.env.example`、`.env.smoke`。后端配置以该仓库文件为准，跨仓启动命令见 `D:\SnapBlock\README.md`；新增协议、数据模型及 API 时同步更新本文。历史算法示意不替代当前源码与测试；不要用技术链路通过代替真实制版质量验收。

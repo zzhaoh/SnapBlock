@@ -101,3 +101,20 @@ describe('mirrorPatternPiece', () => {
     expect(mirMinX).toBeGreaterThan(axisX)
   })
 })
+
+
+describe('mixed-edge mirror regression', () => {
+  it('preserves the reflected sampled outline and edge allowances', () => {
+    const piece = {id:'curve',name:'curve',edgeSeamAllowances:[{edgeIndex:0,valueCm:1.5}],vertices:[
+      {x:0,y:0,outgoing:'cubic' as const,handleOut:{x:2,y:-3}},
+      {x:10,y:0,handleIn:{x:8,y:-3}}, {x:10,y:10},{x:0,y:10},
+    ]}
+    const reflected = mirrorPatternPiece(piece, 0)
+    const original = flattenVertices(piece.vertices)
+    const mirrored = flattenVertices(reflected.vertices)
+    for (const point of original) {
+      expect(Math.min(...mirrored.map(p => Math.hypot(p.x + point.x,p.y-point.y)))).toBeLessThan(1e-7)
+    }
+    expect(reflected.edgeSeamAllowances).toEqual([{edgeIndex:2,valueCm:1.5}])
+  })
+})

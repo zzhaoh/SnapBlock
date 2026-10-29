@@ -9,7 +9,7 @@ import {
   type PatternPiece,
 } from '@snapblock/core'
 
-export interface HighWaistLeggingsParams {
+export interface HighWaistLeggingsParams extends Record<string, number> {
   rise: number
   waistbandHeight: number
   legOpening: number

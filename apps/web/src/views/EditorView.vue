@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
+import { docGetVisibleEntities } from '@snapblock/core'
+import { getPlatform } from '@snapblock/platform'
 import BlockSelector from '@/components/BlockSelector.vue'
 import CollapsiblePanel from '@/components/CollapsiblePanel.vue'
 import GarmentPanel from '@/components/GarmentPanel.vue'
@@ -24,8 +26,11 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const patternStore = usePatternStore()
 const { currentProject } = storeToRefs(projectStore)
+const exportingDxf = ref(false)
+const exportError = ref('')
 
 function syncProject() {
+  exportError.value = ''
   const projectId = props.id || (route.params.id as string)
   const exists = projectStore.projects.some((p) => p.id === projectId)
   if (!exists) {
@@ -49,9 +54,36 @@ function goBack() {
 }
 
 async function exportProject() {
+  patternStore.saveToActiveGarment()
   const json = projectStore.exportCurrentProject()
   if (!json) return
   await exportProjectViaPlatform(currentProject.value?.name ?? 'project', json)
+}
+
+async function exportDxf() {
+  if (exportingDxf.value) return
+  exportingDxf.value = true
+  exportError.value = ''
+  try {
+    patternStore.commitDragSession()
+    const visibleEntities = docGetVisibleEntities(patternStore.cadEngine.document)
+    const visibleIds = new Set(visibleEntities.map((entity) => entity.id))
+    const pieceIds = new Set(visibleEntities.flatMap((entity) => entity.type === 'patternPiece' ? [entity.pieceId] : []))
+    const pieces = patternStore.editablePieces.filter((piece) => pieceIds.has(piece.id))
+    const drafts = patternStore.draftEntities.filter((entity) => visibleIds.has(entity.id))
+    const options = {
+      seamAllowance: patternStore.seamAllowance,
+      showSeamAllowance: patternStore.showSeamAllowance,
+      showGrain: patternStore.showGrainLine,
+    }
+    const filename = `${currentProject.value?.name ?? 'project'}-${patternStore.activeGarmentLabel || 'pattern'}`
+    const { exportPatternDxf } = await import('@/lib/dxf')
+    await getPlatform().exportDxfFile(filename, exportPatternDxf(pieces, drafts, options))
+  } catch (error) {
+    exportError.value = error instanceof Error ? error.message : 'DXF 导出失败，请重试。'
+  } finally {
+    exportingDxf.value = false
+  }
 }
 
 function renameProject() {
@@ -67,9 +99,16 @@ function renameProject() {
       <span class="project-name">{{ currentProject?.name ?? '…' }}</span>
       <div class="bar-actions">
         <button class="bar-btn" @click="renameProject">重命名</button>
-        <button class="bar-btn" @click="exportProject">导出</button>
+        <button class="bar-btn" @click="exportProject">导出项目</button>
+        <button
+          class="bar-btn"
+          :disabled="exportingDxf"
+          title="导出当前服装（毫米 1:1）：净样、已启用的缝份/布纹及可见草稿"
+          @click="exportDxf"
+        >{{ exportingDxf ? '正在导出…' : '导出 DXF' }}</button>
       </div>
     </div>
+    <div v-if="exportError" class="export-error" role="alert">{{ exportError }}</div>
 
     <main class="editor-main">
       <aside class="sidebar">
@@ -154,6 +193,18 @@ function renameProject() {
 .bar-btn:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.bar-btn:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.export-error {
+  padding: 8px 16px;
+  color: #b42318;
+  background: #fff1f0;
+  font-size: 13px;
 }
 
 .editor-main {

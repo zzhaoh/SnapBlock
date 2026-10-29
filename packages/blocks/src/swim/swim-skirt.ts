@@ -6,7 +6,7 @@ import {
   type PatternPiece,
 } from '@snapblock/core'
 
-export interface SwimSkirtParams {
+export interface SwimSkirtParams extends Record<string, number> {
   waistHeight: number
   hemWidth: number
   length: number

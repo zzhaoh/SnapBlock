@@ -49,16 +49,20 @@ function mirrorPathVertexWithReflect(
 }
 
 function reverseSwapHandles(vertices: PathVertex[]): PathVertex[] {
-  return vertices.reverse().map((v) => {
-    const handleIn = v.handleIn
-    const handleOut = v.handleOut
+  return vertices.map((v, i) => {
+    const previous = vertices[(i - 1 + vertices.length) % vertices.length]!
     const next = { ...v }
-    if (handleIn) delete next.handleIn
-    if (handleOut) delete next.handleOut
-    if (handleOut) next.handleIn = handleOut
-    if (handleIn) next.handleOut = handleIn
+    delete next.handleIn
+    delete next.handleOut
+    delete next.arcBulge
+    next.outgoing = previous.outgoing
+    if (v.handleOut) next.handleIn = v.handleOut
+    if (previous.outgoing === 'quadratic') {
+      if (previous.handleOut) next.handleOut = previous.handleOut
+    } else if (v.handleIn) next.handleOut = v.handleIn
+    if (previous.arcBulge !== undefined) next.arcBulge = -previous.arcBulge
     return next
-  })
+  }).reverse()
 }
 
 function mirrorVerticesVertical(vertices: PathVertex[], axisX: number): PathVertex[] {
@@ -132,6 +136,9 @@ export function mirrorPatternPiece(
 
   return {
     ...piece,
+    edgeSeamAllowances: piece.edgeSeamAllowances?.map(edge => ({
+      ...edge, edgeIndex: (piece.vertices.length - 2 - edge.edgeIndex + piece.vertices.length) % piece.vertices.length,
+    })),
     id: options?.newId ?? `${piece.id}${idSuffix}`,
     name: options?.newName ?? `${piece.name}${options?.nameSuffix ?? ' (镜)'}`,
     vertices: remapStructurePointIds(vertices, idMap, idSuffix),
@@ -157,6 +164,9 @@ export function mirrorPatternPieceAcrossLine(
 
   return {
     ...piece,
+    edgeSeamAllowances: piece.edgeSeamAllowances?.map(edge => ({
+      ...edge, edgeIndex: (piece.vertices.length - 2 - edge.edgeIndex + piece.vertices.length) % piece.vertices.length,
+    })),
     id: options?.newId ?? `${piece.id}${idSuffix}`,
     name: options?.newName ?? `${piece.name}${options?.nameSuffix ?? ' (镜)'}`,
     vertices: remapStructurePointIds(vertices, idMap, idSuffix),

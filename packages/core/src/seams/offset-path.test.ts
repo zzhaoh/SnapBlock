@@ -1,3 +1,4 @@
+import { findPolylineSelfIntersections } from '../validation/piece-validation.js'
 import { describe, expect, it } from 'vitest'
 import { offsetPathVertices, offsetPieceSeamOutline } from './offset-path.js'
 import type { PathVertex } from '../types.js'
@@ -60,4 +61,13 @@ describe('offsetPathVertices', () => {
     const maxY = Math.max(...out.map((p) => p.y))
     expect(maxY).toBeGreaterThan(10)
   })
+})
+
+
+it('produces a simple closed rectangle outline in either winding', () => {
+  for (const vertices of [rect(10,10),rect(10,10).reverse()]) {
+    const out = offsetPathVertices(vertices,[1,1,1,1])
+    expect(out[0]).not.toEqual(out[out.length-1])
+    expect(findPolylineSelfIntersections(out)).toEqual([])
+  }
 })

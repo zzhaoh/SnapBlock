@@ -8,7 +8,7 @@ import {
   type PatternPiece,
 } from '@snapblock/core'
 
-export interface SwimCoverUpParams {
+export interface SwimCoverUpParams extends Record<string, number> {
   bodyLength: number
   sleeveLength: number
   hemEase: number

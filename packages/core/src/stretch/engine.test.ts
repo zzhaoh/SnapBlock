@@ -34,11 +34,11 @@ describe('stretch engine', () => {
   })
 
   it('calculates cut girth from stretch ratio', () => {
-    expect(cutGirth(85, 0.75)).toBeCloseTo(113.33, 1)
+    expect(cutGirth(85, 0.75)).toBeCloseTo(48.57, 1)
   })
 
   it('calculates half cut width for hip', () => {
     const width = bodyToCutWidth(92, knit, true)
-    expect(width).toBeCloseTo(52.13, 1)
+    expect(width).toBeCloseTo(39.1, 1)
   })
 })
