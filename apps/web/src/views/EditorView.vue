@@ -28,6 +28,9 @@ const patternStore = usePatternStore()
 const { currentProject } = storeToRefs(projectStore)
 const exportingDxf = ref(false)
 const exportError = ref('')
+const patternCanvas = ref<InstanceType<typeof PatternCanvas> | null>(null)
+const dxfExportDialog = ref<HTMLDialogElement | null>(null)
+const dxfOptions = ref({ showGrain: false, showLabels: true })
 
 function syncProject() {
   exportError.value = ''
@@ -60,8 +63,14 @@ async function exportProject() {
   await exportProjectViaPlatform(currentProject.value?.name ?? 'project', json)
 }
 
+function openDxfExport() {
+  dxfOptions.value = { showGrain: false, showLabels: true }
+  exportError.value = ''
+  dxfExportDialog.value?.showModal()
+}
+
 async function exportDxf() {
-  if (exportingDxf.value) return
+  if (exportingDxf.value || !patternCanvas.value) return
   exportingDxf.value = true
   exportError.value = ''
   try {
@@ -74,11 +83,14 @@ async function exportDxf() {
     const options = {
       seamAllowance: patternStore.seamAllowance,
       showSeamAllowance: patternStore.showSeamAllowance,
-      showGrain: patternStore.showGrainLine,
+      showGrain: dxfOptions.value.showGrain,
+      showLabels: dxfOptions.value.showLabels,
+      labelHeightCm: patternCanvas.value.labelHeightCm,
     }
     const filename = `${currentProject.value?.name ?? 'project'}-${patternStore.activeGarmentLabel || 'pattern'}`
     const { exportPatternDxf } = await import('@/lib/dxf')
     await getPlatform().exportDxfFile(filename, exportPatternDxf(pieces, drafts, options))
+    dxfExportDialog.value?.close()
   } catch (error) {
     exportError.value = error instanceof Error ? error.message : 'DXF 导出失败，请重试。'
   } finally {
@@ -103,12 +115,43 @@ function renameProject() {
         <button
           class="bar-btn"
           :disabled="exportingDxf"
-          title="导出当前服装（毫米 1:1）：净样、已启用的缝份/布纹及可见草稿"
-          @click="exportDxf"
+          title="设置并导出当前服装的 DXF（毫米 1:1）"
+          @click="openDxfExport"
         >{{ exportingDxf ? '正在导出…' : '导出 DXF' }}</button>
       </div>
     </div>
-    <div v-if="exportError" class="export-error" role="alert">{{ exportError }}</div>
+
+    <dialog
+      ref="dxfExportDialog"
+      class="dxf-dialog"
+      aria-labelledby="dxf-export-title"
+      aria-describedby="dxf-export-description"
+      @keydown.stop
+      @cancel="exportingDxf && $event.preventDefault()"
+    >
+      <form class="dxf-export-form" @submit.prevent="exportDxf">
+        <h2 id="dxf-export-title">DXF 导出设置</h2>
+        <p id="dxf-export-description" class="dxf-hint">
+          当前服装 · 毫米 1:1。包含净样、可见草稿及当前启用的缝份。
+        </p>
+        <label class="dxf-option">
+          <input v-model="dxfOptions.showGrain" type="checkbox" :disabled="exportingDxf" />
+          <span>导出布纹</span>
+        </label>
+        <label class="dxf-option">
+          <input v-model="dxfOptions.showLabels" type="checkbox" :disabled="exportingDxf" />
+          <span>导出裁片名称（文字）</span>
+        </label>
+        <p class="dxf-hint">文字大小按当前画布比例导出；以上选项不改变画布显示。</p>
+        <div v-if="exportError" class="export-error" role="alert">{{ exportError }}</div>
+        <div class="dxf-actions">
+          <button type="button" class="bar-btn" :disabled="exportingDxf" @click="dxfExportDialog?.close()">取消</button>
+          <button type="submit" class="bar-btn dxf-confirm" :disabled="exportingDxf">
+            {{ exportingDxf ? '正在导出…' : '导出' }}
+          </button>
+        </div>
+      </form>
+    </dialog>
 
     <main class="editor-main">
       <aside class="sidebar">
@@ -132,7 +175,7 @@ function renameProject() {
         <StructurePointsPanel />
         <PrecisionPanel />
       </aside>
-      <PatternCanvas />
+      <PatternCanvas ref="patternCanvas" />
     </main>
   </div>
 </template>
@@ -205,6 +248,66 @@ function renameProject() {
   color: #b42318;
   background: #fff1f0;
   font-size: 13px;
+}
+
+.dxf-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 16%);
+}
+
+.dxf-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.dxf-export-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dxf-export-form h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.dxf-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.dxf-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.dxf-option input {
+  accent-color: var(--accent);
+}
+
+.dxf-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dxf-confirm {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.dxf-confirm:hover {
+  color: #fff;
 }
 
 .editor-main {

@@ -13,7 +13,10 @@ import {
 } from '@snapblock/core'
 import { DxfWriter, LWPolylineFlags, Units, point3d, type LWPolylineVertex } from '@tarikjabiri/dxf'
 
-type DxfExportOptions = Pick<PatternViewportOptions, 'seamAllowance' | 'showSeamAllowance' | 'showGrain'>
+type DxfExportOptions = Pick<PatternViewportOptions, 'seamAllowance' | 'showSeamAllowance' | 'showGrain'> & {
+  labelHeightCm: number
+  showLabels?: boolean
+}
 const CURVE_TOLERANCE_CM = 0.01
 
 function finite(...values: number[]): void {
@@ -111,6 +114,11 @@ export function exportPatternDxf(
   drafts: CadEntity[],
   options: DxfExportOptions,
 ): string {
+  const labelHeightMm = options.labelHeightCm * 10
+  if (options.showLabels !== false) {
+    finite(labelHeightMm)
+    if (labelHeightMm <= 0) throw new Error('裁片名称文字高度必须大于零，无法导出 DXF。')
+  }
   const writer = new DxfWriter()
   writer.setUnits(Units.Millimeters)
   const layers = new Set<number>()
@@ -146,12 +154,14 @@ export function exportPatternDxf(
       addPath(outline, true, AAMA_LAYER.boundary)
     }
     const center = centroid(piece.vertices)
-    if (options.showGrain !== false) {
+    if (options.showGrain) {
       const grain = grainLineEndpoints(center, piece.grainAngle ?? 0)
       writer.addLine(dxfPoint(grain.start), dxfPoint(grain.end), layer(AAMA_LAYER.grainLine))
     }
-    const name = piece.name.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim()
-    if (name) writer.addText(dxfPoint(center), 3, name, layer(AAMA_LAYER.annotation))
+    if (options.showLabels !== false) {
+      const name = piece.name.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim()
+      if (name) writer.addText(dxfPoint(center), labelHeightMm, name, layer(AAMA_LAYER.annotation))
+    }
   }
 
   for (const draft of drafts) {

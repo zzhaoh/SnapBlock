@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { exportPatternDxf } from './dxf'
 
 type Options = Parameters<typeof exportPatternDxf>[2]
-const options: Options = { seamAllowance: 1, showSeamAllowance: false, showGrain: false }
+const options: Options = { seamAllowance: 1, showSeamAllowance: false, showGrain: false, labelHeightCm: 1.1 }
 
 function rectangle(overrides: Partial<PatternPiece> = {}): PatternPiece {
   return {
@@ -148,21 +148,66 @@ describe('exportPatternDxf：独立解析的交换格式', () => {
     const text = only(drawing, 'TEXT', '15')
     expect(text.text).toBe(`前片${' '.repeat(10)}0 POINT 8 999 10 123 20 456 0 TEXT 1 后片`)
     expect(text.text).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/)
-    expect(text.textHeight).toBe(3)
+    expect(text.textHeight).toBe(11)
     expectPoint(text.startPoint, { x: 60, y: -70 })
     expect(drawing.entities.map((e) => e.type)).toEqual(['LWPOLYLINE', 'TEXT'])
     expect(drawing.tables.layer.layers['999']).toBeUndefined()
   })
 
-  it('默认显示 layer 7 布纹，30°方向经 Y 翻转，关闭时不输出', () => {
+  it.each([0.2, 1, 2, 10, 40])('文字保持画布比例（%s px/cm），不缩放净样、缝份、布纹或草稿', (scale) => {
+    const pieces = [rectangle()]
+    const drafts = [draftPath([{ x: 20, y: 3 }, { x: 25, y: 8 }])]
+    const visible = { showSeamAllowance: true, showGrain: true }
+    const before = parse(pieces, drafts, visible)
+    const after = parse(pieces, drafts, { ...visible, labelHeightCm: 11 / scale })
+    const label = only(after, 'TEXT', '15')
+    expect(label.textHeight).toBeCloseTo(110 / scale, 8)
+    expect(label.textHeight / 100).toBeCloseTo(11 / (10 * scale), 8)
+    expectPoint(label.startPoint, only(before, 'TEXT', '15').startPoint)
+    expect(after.header.$INSUNITS).toBe(4)
+    expect(after.entities.filter((e) => e.type !== 'TEXT')).toEqual(before.entities.filter((e) => e.type !== 'TEXT'))
+  })
+
+  it('空白裁片名称不输出文字', () => {
+    const drawing = parse([rectangle({ name: ' \n\t ' })], [], { labelHeightCm: 55 })
+    expect(entities(drawing, 'TEXT')).toHaveLength(0)
+    only(drawing, 'LWPOLYLINE', '14')
+  })
+
+  it('默认导出裁片名称，不导出布纹', () => {
+    const drawing = parse([rectangle()], [], { showGrain: undefined, showLabels: undefined })
+    expect(only(drawing, 'TEXT', '15').text).toBe('前片')
+    expect(drawing.entities.some((e) => e.layer === '7')).toBe(false)
+    expect(drawing.tables.layer.layers['7']).toBeUndefined()
+  })
+
+  it('勾选布纹后输出 layer 7，30°方向经 Y 翻转', () => {
     const piece = rectangle({ grainAngle: 30 })
-    const drawing = parse([piece], [], { showGrain: undefined })
+    const drawing = parse([piece], [], { showGrain: true })
     const grain = only(drawing, 'LINE', '7')
     expectPoint(grain.vertices[0]!, { x: 60 - 150 * Math.cos(Math.PI / 6), y: 5 })
     expectPoint(grain.vertices[1]!, { x: 60 + 150 * Math.cos(Math.PI / 6), y: -145 })
-    const hidden = parse([piece], [], { showGrain: false })
-    expect(hidden.entities.some((e) => e.layer === '7')).toBe(false)
-    expect(hidden.tables.layer.layers['7']).toBeUndefined()
+  })
+
+  it.each([
+    { showGrain: false, showLabels: true },
+    { showGrain: true, showLabels: false },
+    { showGrain: true, showLabels: true },
+    { showGrain: false, showLabels: false },
+  ])('独立设置布纹 $showGrain 和文字 $showLabels，不改变净样、缝份和草稿', (selection) => {
+    const pieces = [rectangle()]
+    const drafts = [draftPath([{ x: 20, y: 3 }, { x: 25, y: 8 }])]
+    const before = parse(pieces, drafts, { showSeamAllowance: true })
+    const after = parse(pieces, drafts, { ...selection, showSeamAllowance: true })
+    expect(entities(after, 'LINE', '7')).toHaveLength(selection.showGrain ? 1 : 0)
+    expect(entities(after, 'TEXT', '15')).toHaveLength(selection.showLabels ? 1 : 0)
+    expect(Boolean(after.tables.layer.layers['7'])).toBe(selection.showGrain)
+    expect(Boolean(after.tables.layer.layers['15'])).toBe(selection.showLabels)
+    for (const layer of ['14', '1', '8']) {
+      expect(only(after, 'LWPOLYLINE', layer).vertices).toEqual(only(before, 'LWPOLYLINE', layer).vertices)
+    }
+    expect(after.header.$INSUNITS).toBe(4)
+    if (selection.showLabels) expect(only(after, 'TEXT', '15').textHeight).toBe(11)
   })
 })
 
@@ -292,6 +337,16 @@ describe('草稿实体', () => {
 })
 
 describe('输入校验和编辑状态', () => {
+  it.each([0, -1, NaN, Infinity, Number.MAX_VALUE])('拒绝非法文字高度 %s', (labelHeightCm) => {
+    expect(() => parse([rectangle()], [], { labelHeightCm })).toThrow(/文字高度必须大于零|无效坐标或尺寸/)
+  })
+
+  it('关闭文字时不校验或输出文字高度', () => {
+    const drawing = parse([rectangle()], [], { showLabels: false, labelHeightCm: NaN })
+    expect(entities(drawing, 'TEXT')).toHaveLength(0)
+    only(drawing, 'LWPOLYLINE', '14')
+  })
+
   it('空数据、不可导出的短路径及全隐藏草稿抛出中文错误', () => {
     const message = '当前服装没有可导出的裁片或草稿。'
     expect(() => exportPatternDxf([], [], options)).toThrow(message)
@@ -351,7 +406,7 @@ describe('输入校验和编辑状态', () => {
     piece.vertices[0] = { x: 1, y: 2, outgoing: 'quadratic', handleOut: { x: 5, y: -3 } }
     const draft = draftPath([], true)
     draft.vertices = [{ x: -2, y: 0, bulge: 1 }, { x: 2, y: 0, bulge: 1 }]
-    const input = { pieces: [piece], drafts: [draft], options: { seamAllowance: 1, showSeamAllowance: true } }
+    const input = { pieces: [piece], drafts: [draft], options: { ...options, showSeamAllowance: true } }
     const snapshot = structuredClone(input)
     expect(new DxfParser().parseSync(exportPatternDxf(input.pieces, input.drafts, input.options))).not.toBeNull()
     expect(input).toEqual(snapshot)

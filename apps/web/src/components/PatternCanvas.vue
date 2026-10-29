@@ -88,6 +88,9 @@ const stageConfig = computed(() => ({
 const stageSize = ref({ width: 800, height: 600 })
 const scale = ref(1)
 const offset = ref({ x: 40, y: 40 })
+const labelHeightCm = computed(() => 11 / scale.value)
+
+defineExpose({ labelHeightCm })
 
 /** 编辑柄尺寸（裁片坐标 cm，随画布缩放；仅 UI，不参与 CadEngine 几何） */
 const EDIT_HANDLE_CM = {
@@ -1466,7 +1469,7 @@ onUnmounted(() => {
                   x: item.labelX - 20,
                   y: item.labelY - 6,
                   text: item.invalid ? `⚠ ${item.name}` : item.hasWarning ? `! ${item.name}` : item.name,
-                  fontSize: 11 / scale,
+                  fontSize: labelHeightCm,
                   fill: item.invalid ? '#ef4444' : item.hasWarning ? '#b45309' : '#1a1a18',
                   fontStyle: '600',
                   listening: false,
