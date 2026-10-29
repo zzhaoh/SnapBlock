@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { nextTick } from 'vue'
-import { createEmptyProject, pathEdgePointAt, splitPatternPieceBySegment, type PatternPiece } from '@snapblock/core'
+import { createEmptyProject, pathEdgePointAt, resolveEdgeAllowances, splitPatternPieceBySegment, type PatternPiece } from '@snapblock/core'
 import { usePatternStore } from './pattern'
 import { useProjectStore } from './project'
 import { convertSelectedDraftsToPiecesAction } from '@/lib/convert-drafts'
@@ -22,9 +22,9 @@ const original: PatternPiece = {
 }
 
 let pinia: Pinia
-function setup() {
+function setup(pieces: PatternPiece[] = [original]) {
   const project = createEmptyProject('保形编辑')
-  project.garments[0]!.editablePieces = structuredClone([original])
+  project.garments[0]!.editablePieces = structuredClone(pieces)
   project.garments[0]!.isUserEdited = true
   const projects = useProjectStore()
   projects.importProject(JSON.stringify(project))
@@ -149,5 +149,88 @@ describe('shape-preserving editor commands', () => {
     store.redo()
     expect(store.editablePieces).toEqual(edited)
     expect(store.draftEntities).toHaveLength(0)
+  })
+})
+
+describe('vertex deletion seam mapping', () => {
+  it('restores the same net and seam outline after deleting an inserted straight-edge point', async () => {
+    const untouched = { ...original, id: 'untouched' }
+    const { store, projects } = setup([original, untouched])
+    const outlineBefore = store.piecesWithSeam[0]!.seamPathData
+    store.insertAndSelectVertexOnEdge(original.id, 1, { x: 12, y: 4.6 })
+    const inserted = JSON.parse(JSON.stringify(store.editablePieces)) as PatternPiece[]
+    expect(inserted[0]!.edgeSeamAllowances).toEqual([
+      { edgeIndex: 0, valueCm: 1.2 }, { edgeIndex: 3, valueCm: 2 },
+    ])
+
+    store.deleteSelection()
+
+    expect(store.editablePieces).toEqual([original, untouched])
+    expect(resolveEdgeAllowances(store.editablePieces[0]!, 1)).toEqual([1.2, 0.6, 2, 0.6])
+    expect(store.piecesWithSeam[0]!.seamPathData).toBe(outlineBefore)
+    expect(store.selectedVertexIndex).toBeNull()
+    store.undo()
+    expect(store.editablePieces).toEqual(inserted)
+    store.redo()
+    expect(store.editablePieces).toEqual([original, untouched])
+    const saved = projects.exportCurrentProject()
+    expect(JSON.parse(saved).garments[0].editablePieces).toEqual([original, untouched])
+    projects.importProject(saved)
+    await nextTick()
+    store.loadFromActiveGarment()
+    expect(store.editablePieces).toEqual([original, untouched])
+  })
+
+  it.each([
+    { index: 0, widths: [1.1, 2.2, 3.3, 4.4] },
+    { index: 1, widths: [0, 2.2, 3.3, 4.4] },
+    { index: 2, widths: [0, 1.1, 3.3, 4.4] },
+    { index: 3, widths: [0, 1.1, 2.2, 4.4] },
+    { index: 4, widths: [0, 1.1, 2.2, 3.3] },
+  ])('remaps every edge after deleting vertex $index, retaining the incoming edge allowance', ({ index, widths }) => {
+    const piece: PatternPiece = {
+      id: 'seamed', name: '单边缝份', defaultSeamAllowance: 0.6,
+      vertices: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 4 }, { x: 12, y: 12 }, { x: 0, y: 12 }]
+        .map(point => ({ ...point, outgoing: 'line' })),
+      edgeSeamAllowances: [0, 1.1, 2.2, 3.3, 4.4].map((valueCm, edgeIndex) => ({ edgeIndex, valueCm })),
+    }
+    const { store } = setup([piece])
+    store.selectVertex(piece.id, index)
+    store.deleteSelection()
+    expect(store.editablePieces[0]!.vertices).toEqual(piece.vertices.filter((_, i) => i !== index))
+    expect(store.editablePieces[0]!.edgeSeamAllowances).toEqual(widths.map((valueCm, edgeIndex) => ({ edgeIndex, valueCm })))
+    expect(resolveEdgeAllowances(store.editablePieces[0]!, 1)).toEqual(widths)
+    store.undo()
+    expect(store.editablePieces).toEqual([piece])
+  })
+
+  it.each([undefined, 0.6])('keeps inherited allowances instead of copying the removed outgoing override (default %s)', (defaultSeamAllowance) => {
+    const piece: PatternPiece = {
+      ...original, defaultSeamAllowance,
+      edgeSeamAllowances: [{ edgeIndex: 2, valueCm: 2 }, { edgeIndex: 3, valueCm: 0 }],
+    }
+    const { store } = setup([piece])
+    store.selectVertex(piece.id, 2)
+    store.deleteSelection()
+    expect(store.editablePieces[0]!.edgeSeamAllowances).toEqual([{ edgeIndex: 2, valueCm: 0 }])
+    expect(resolveEdgeAllowances(store.editablePieces[0]!, 1)).toEqual([
+      defaultSeamAllowance ?? 1, defaultSeamAllowance ?? 1, 0,
+    ])
+  })
+
+  it.each([{ edgeSeamAllowances: undefined }, { edgeSeamAllowances: [] }])('does not create per-edge overrides when deleting a vertex without them ($edgeSeamAllowances)', ({ edgeSeamAllowances }) => {
+    const piece: PatternPiece = { ...original, edgeSeamAllowances }
+    const { store } = setup([piece])
+    store.selectVertex(piece.id, 2)
+    store.deleteSelection()
+    expect(store.editablePieces[0]!.edgeSeamAllowances).toEqual(edgeSeamAllowances)
+    expect(resolveEdgeAllowances(store.editablePieces[0]!, 1)).toEqual([0.6, 0.6, 0.6])
+    const triangle = JSON.parse(JSON.stringify(store.editablePieces))
+    store.selectVertex(piece.id, 1)
+    store.deleteSelection()
+    expect(store.editablePieces).toEqual(triangle)
+    store.undo()
+    expect(store.editablePieces).toEqual([piece])
+    expect(store.canUndo).toBe(false)
   })
 })

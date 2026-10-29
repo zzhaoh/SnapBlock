@@ -1206,7 +1206,15 @@ export const usePatternStore = defineStore('pattern', () => {
     updatePieces(
       (pieces) =>
         pieces.map((p) =>
-          p.id === pieceId ? { ...p, vertices: p.vertices.filter((_, i) => i !== index) } : p,
+          p.id === pieceId ? {
+            ...p,
+            vertices: p.vertices.filter((_, i) => i !== index),
+            ...(p.edgeSeamAllowances ? {
+              edgeSeamAllowances: p.edgeSeamAllowances
+                .filter((entry) => entry.edgeIndex !== index)
+                .map((entry) => ({ ...entry, edgeIndex: entry.edgeIndex > index ? entry.edgeIndex - 1 : entry.edgeIndex })),
+            } : {}),
+          } : p,
         ),
       { command: true, before },
     )
