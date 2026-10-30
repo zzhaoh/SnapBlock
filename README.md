@@ -1,252 +1,149 @@
 # SnapBlock
 
-轻量 **泳装 & 瑜伽服** 参数化打版工具 — 选版型块（Block），调人体尺寸与款式参数，画布即时预览裁片。
+轻量的泳装与瑜伽服参数化打版客户端：选择版型块、录入人体尺寸和面料参数，在画布中编辑裁片并导出文件。
 
-当前版本为 **0.1（技术 MVP）**：本地打版仍可独立运行，另提供可选的账户、云项目、套餐与图片 AI 试样服务。云服务需要独立部署及外部供应商配置。
+本仓库包含 Web 应用、Tauri 桌面壳和全部客户端算法包。本地项目、参数化打版、曲线编辑、校验与 DXF 导出均在客户端完成，启动这些功能不需要账户、环境变量或额外服务。
 
-## 功能概览
-
-| 能力 | 说明 |
-|------|------|
-| 双线版型 | 泳装、瑜伽服分类选择，各自独立 Block 库 |
-| 参数化生成 | 人体净尺寸 + 弹性面料预设 + 款式滑条 → 自动生成多片裁片 |
-| 弹性计算 | 负松量、横向/纵向拉伸率换算裁片围度/长度 |
-| 即时预览 | Konva 画布展示裁片轮廓、缝份线、布纹方向 |
-| 缝份预览 | 可开关、可调缝份宽度（几何外扩近似） |
-
-### 内置版型块
-
-| 分类 | ID | 名称 | 裁片 |
-|------|-----|------|------|
-| 泳装 | `swim-bikini-bottom` | 比基尼下装 | 主片、里布 |
-| 瑜伽 | `yoga-high-waist-leggings` | 高腰瑜伽裤 | 前片、后片、腰头、裆片 |
-
-> 几何为示意级多边形，用于验证架构与交互；后续可替换为工业曲线与更多品类。
-
-## 技术栈
-
-- **Monorepo**：pnpm workspace
-- **核心库**：TypeScript（`@snapblock/core`、`@snapblock/blocks`）
-- **前端**：Vue 3、Pinia、Vite、Konva / vue-konva
-- **业务后端**：Python 3.12、Django 5.2、DRF、Django Admin + TOTP
-- **AI / 异步**：LangGraph、Celery、Redis、Pydantic；千问视觉 API
-- **数据**：PostgreSQL、OSS 私有存储；本地工作区继续使用平台存储
-- **测试**：Vitest、Node test runner、pytest；[技术架构文档](./docs/ARCHITECTURE.md)
-
-## 项目结构
-
-前端保留在 `D:\SnapBlock`；后端已迁至独立本地仓库 `D:\SnapBlock-Backend`，迁移项保留原相对路径。
-
-```
-D:\SnapBlock
-├── packages/
-│   ├── core/       类型、几何、拉伸/松量引擎
-│   ├── blocks/     泳装 / 瑜伽版型块实现
-│   └── platform/   浏览器 / 桌面平台抽象
-├── apps/
-│   ├── web/        Vue 3 UI（浏览器 + 桌面共用）
-│   └── desktop/    Tauri 2 桌面壳（安装包分发）
-├── docs/
-│   ├── ARCHITECTURE.md           技术架构与模块原理
-│   ├── PATTERN_CAD_FEATURES.md   开发计划总览（四模块索引）
-│   └── plans/
-│       ├── DRAWING.md            绘图模块（当前 P0，含详细路线图）
-│       ├── LAYOUT_NESTING.md     排版放料（占位）
-│       ├── AI.md                 AI 生成 / 预览（占位）
-│       └── INFRASTRUCTURE.md     基础设施服务（占位）
-└── README.md
-
-D:\SnapBlock-Backend
-├── apps/
-│   ├── backend/
-│   │   ├── api/       HTTP 入口、路由、序列化、接口与运营后台
-│   │   ├── worker/    Celery Worker 入口、任务执行与 AI 工作流
-│   │   ├── beat/      Celery Beat 入口与定时调度表
-│   │   ├── service/   共享模型、迁移、账务、任务提交及供应商接入
-│   │   ├── config/    Django 配置与共用 Celery 初始化工厂
-│   │   └── tests/     接口、业务、工作流及服务入口测试
-│   └── pattern-engine/  固定 Node 打版程序与 JSON 协议
-├── deploy/         Dockerfile、Nginx 与 TLS 配置
-├── compose.yaml    本地隔离部署
-├── compose.production.yaml  生产叠加配置
-├── .env.example    环境变量示例
-└── .env.smoke      冒烟测试环境配置
-```
+当前版本为 **0.1**。内置版型用于设计与试样，几何校验通过不等于经过专业制版或实物合体性验证。
 
 ## 快速开始
 
-**前端环境**：Node.js ≥ 20，[pnpm](https://pnpm.io/) ≥ 9；以下命令在 `D:\SnapBlock` 执行。
+在仓库根目录执行。推荐使用与 CI 一致的 **Node.js 22** 和 **pnpm 10.33.0**；项目声明的 Node.js 最低版本为 20。
 
 ```bash
-pnpm install
+# 尚未安装 pnpm 时执行
+npm install --global pnpm@10.33.0
+
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-浏览器打开 http://localhost:5173
+打开终端显示的地址，默认是 http://localhost:5173 。开发时直接引用工作区源码，不需要预先生成包的 `dist`。
 
-## 云服务启动
+1. 在首页新建项目，选择泳装或瑜伽服版型。
+2. 设置人体尺寸、面料和款式参数。
+3. 在画布编辑裁片、控制柄、草稿和逐边缝份。
+4. 使用「尺寸 / 校验」检查轮廓，再导出项目或 DXF。
 
-本地编辑不需要以下服务。云工作台地址 `/cloud`，后台地址 `/admin/`。Windows 推荐使用 Docker Desktop / WSL2，生产使用 Linux。
+首页和本地编辑页可独立使用。「云工作台」是可选联网扩展入口，不属于本地使用流程，也不作为启动检查步骤。
 
-全部部署配置位于后端仓库。本节后端根命令（包括 Compose、pnpm 和 uv）均在 `D:\SnapBlock-Backend` 执行；服务入口表另行注明 Python 子目录。
+首次安装依赖需要下载软件包。Web 当前不是带离线资源缓存的 PWA；本地计算不需要联网，不代表未加载的网页资源也能离线打开。
 
-1. 在后端根目录复制 `.env.example` 为 `.env`，填写随机 `DJANGO_SECRET_KEY` 和 `POSTGRES_PASSWORD`。可运行 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 生成密钥；数据库密码使用随机十六进制以避免 URL 转义问题。
-2. 按需配置短信、模型、支付和 OSS。未配置的功能会明确失败，不提供固定验证码或模拟收款接口；本地存储只允许开发模式。
-3. 前端源码默认位于平级 `../SnapBlock`；如需覆盖，在后端根 `.env` 配置 `SNAPBLOCK_FRONTEND_DIR`（相对路径从后端仓库根计算）。引擎构建默认直接读取 `../SnapBlock/packages/core/src` 与 `../SnapBlock/packages/blocks/src`；Docker Compose 同样读取该变量，提供额外的 `frontend` 构建上下文。引擎构建后运行不依赖前端源码。
-4. 从 `D:\SnapBlock-Backend` 执行（Docker Compose ≥ 2.24.4）：
+## 本地功能
 
-```bash
-docker compose build
-docker compose up -d db redis
-docker compose run --rm init
-docker compose up -d api worker beat web
+| 能力 | 当前范围 |
+|------|----------|
+| 项目管理 | 本地项目、项目内多件服装、共享人体尺寸、JSON 导入导出 |
+| 参数化生成 | 版型块、款式参数、面料预设与松量策略 |
+| 曲线编辑 | 直线、圆弧、二次/三次 Bezier、样条、控制柄及保形插点/切割 |
+| 草稿与变换 | 辅助线、矩形、圆、草稿转裁片、平移、镜像、旋转、缩放 |
+| 画布交互 | 选择、捕捉、网格/标尺、结构点、数值输入、撤销重做 |
+| 缝份 | 全局/裁片/单边宽度、净样/毛样切换、自适应采样与轮廓清理 |
+| 校验与测量 | 退化边、自交、无效毛样提示，以及周长、面积、逐边长度 |
+| 文件导出 | 可继续编辑的 `.snapblock.json` 和毫米 1:1 DXF |
+
+### 内置版型块
+
+| 分类 | ID | 名称 |
+|------|----|------|
+| 泳装 | `swim-bikini-top` | 比基尼上衣 |
+| 泳装 | `swim-bikini-bottom` | 比基尼下装 |
+| 泳装 | `swim-skirt` | 泳装裙 |
+| 泳装 | `swim-cover-up` | 泳装外套 |
+| 瑜伽 | `yoga-high-waist-leggings` | 高腰瑜伽裤 |
+
+## 项目结构与技术栈
+
+```text
+apps/
+  web/          Vue 3、Pinia、Vite、Konva，共用编辑界面
+  desktop/      Tauri 2 桌面壳及原生文件适配
+packages/
+  core/         TypeScript 领域模型、CAD 引擎、几何、缝份和校验
+  blocks/       版型块实现与注册表
+  platform/     浏览器与桌面的存储、文件和导出接口
+docs/
+  ARCHITECTURE.md  客户端架构与开发约定
 ```
 
-访问 http://localhost:8080 。数据库和 Redis 不映射宿主机端口，Web 默认只监听本机。初始化创建角色、提示词及**未上架**示例套餐，不创建账号或赠送额度。
+工作区由 pnpm 管理，客户端测试使用 Vitest；DXF 编码使用 `@tarikjabiri/dxf`，缝份布尔运算使用 `polygon-clipping`。
 
-管理员首次配置需在可信终端手动执行：
+## 构建、预览与测试
 
-```bash
-docker compose exec api python manage.py createsuperuser
-docker compose exec api python manage.py enroll_admin_mfa 管理员用户名
-```
+### Web 生产构建
 
-将输出的 TOTP 地址导入认证器，勿截图或存入日志。普通用户通过真实短信注册；管理员不能通过短信登录。运营、客服、财务角色分离，用户管理和退款/补偿操作有权限限制，账务流水不可直接修改。
-
-本机 Python 开发需安装 [uv](https://docs.astral.sh/uv/)、Node.js ≥ 22.9、pnpm 10.33.0 和 PostgreSQL。后端根目录为独立 pnpm workspace，仅包含 `apps/pattern-engine`。设置后端根 `.env` 中的本机数据库地址后，在 `D:\SnapBlock-Backend` 执行：
+从全新检出开始，使用包含工作区依赖的构建命令：
 
 ```bash
-pnpm install --frozen-lockfile  # 首次安装引擎依赖
-pnpm build                    # 构建引擎
-uv sync --project apps/backend --frozen
-uv run --project apps/backend --env-file .env python apps/backend/manage.py migrate
-uv run --project apps/backend --env-file .env python apps/backend/manage.py initialize_service
-uv run --project apps/backend --env-file .env python apps/backend/manage.py runserver 127.0.0.1:8000
-```
-
-另开终端在前端仓库 `D:\SnapBlock` 执行 `pnpm dev`；Vite 将 `/api`、`/admin`、`/static` 代理至 8000，端口不变。Celery Worker 和 Beat 请在 Linux/WSL2 或 Compose 中运行，不使用 Windows prefork。桌面端本期不保存云账号凭据。
-
-### 后端服务目录与启动入口
-
-迁仓未改变 Python 子目录。三个服务共用一个后端镜像、依赖环境和数据库，但源码入口按职责分开。从 `D:\SnapBlock-Backend\apps\backend` 目录并在已安装依赖、配置环境变量的 Linux/WSL2 环境中运行：
-
-| 服务 | 入口命令 | 主要源码 |
-|------|----------|----------|
-| API | `gunicorn api.wsgi:application --bind 0.0.0.0:8000` | `api/urls.py`、`api/views.py`、`api/serializers.py`、`api/admin.py` |
-| Worker | `celery -A worker.celery:app worker --loglevel=INFO --concurrency=2` | `worker/tasks.py`、`worker/ai.py` |
-| Beat | `celery -A beat.celery:app beat --loglevel=INFO` | `beat/schedule.py` |
-
-`service/jobs.py` 负责提交、确认及预占额度，API 不导入 Worker 工作流；Beat 只按时间表发送消息，任务由 Worker 执行。共用的模型与 `service/migrations` 保持原位置，数据库表名、权限和迁移历史不变。队列任务仍显式使用既有 `service.tasks.*` 名称以兼容旧消息，实际实现已在 `worker/tasks.py`。
-
-Compose 服务名和 `docker compose up -d api worker beat` 用法不变，容器内部启动入口已更新；目录调整后需重建后端镜像并重建 API、Worker、Beat 容器。仅构建后端可执行 `docker compose build api`；自定义进程管理配置需同步替换旧的 `config.wsgi:application` 与 `celery -A config` 入口。
-
-### 生产配置与运维边界
-
-- `.env` 填写真实 HTTPS `PUBLIC_ORIGIN`、对应 `DJANGO_ALLOWED_HOSTS`、OSS 和服务密钥；`TLS_CERT_DIR` 指向包含 `fullchain.pem`、`privkey.pem` 的目录。执行上述 Compose 命令时均增加 `-f compose.yaml -f compose.production.yaml`。叠加配置强制关闭 DEBUG、开启安全 Cookie 和 OSS，并启用 Nginx TLS。
-- 默认未开启 HSTS preload，`check --deploy` 可能提示 W021；只有确认域名和子域长期强制 HTTPS 后才考虑加入浏览器预加载名单。
-- 内网 API 不得直接暴露公网；可信代理必须覆盖客户端 IP 和协议头。API 前若再增加负载均衡，需按实际可信网段配置 Nginx real IP，不能直接相信来访者的 `X-Forwarded-For`。
-- 首期支持手动月卡/年卡续费，套餐期限与价格由运营配置；不提供自动代扣。退款仅自动处理额度完全未用且无预占的订单，其他情况需要人工核算。
-- 支付后台配置 `/api/payments/wechat/notify/`、`/api/payments/alipay/notify/` 回调；上线前完成真实下单、重复回调、查单、全额退款与供应商账单核对。平台公钥轮换需要同步配置，不可绕过验签。
-- Beat 只能运行一个实例；每 5 秒发送 Outbox、每分钟补偿超时任务、每 5 分钟查单/退款重试、每小时清理私有数据。关注 `job_failed`、`job_backlog`、`payment_reconcile_failed`、`job_data_purge_failed` 日志；外部告警通知渠道需自行配置。
-- PostgreSQL 建议改接境内托管实例，启用加密备份及 PITR；当前 Compose 使用独立持久卷，不等同于备份。每天备份业务表及 LangGraph 检查点，在隔离实例恢复并核对订单、额度和任务后才确认备份可用。OSS 配置私有访问、加密及备份保留策略；对象版本历史也需遵循隐私删除政策。
-- 图片删除立即禁止读取并取消活动任务，物理文件及相关检查点异步清理；终态任务详细数据保留最多约 7 天。云项目及最近 20 个版本保留至用户删除项目；订单、额度及审计记录按财务合规策略保留。
-- 关闭或移除容器前先停止接单并等待 Worker 退出；不要删除数据库/文件卷。发布引擎新版本前处理待确认任务，旧版本任务恢复时会拒绝静默使用新引擎。
-
-### AI 验收边界
-
-仅覆盖已有三角系脖比基尼上衣与侧系带泳裤。模型输出受限参数，不执行生成代码；用户必须确认人体尺寸、面料和不可见结构。几何及配对边检查不能替代合体性、抽褶、松量与全工艺验证。
-
-测试使用替代模型响应和临时支付签名，不证明供应商联调或制版质量。上线前仍需至少 30 套有使用授权、含尺寸及人工参考版的样本，记录款式准确率、参数/几何通过率、人工修正量、耗时与实际费用，并由制版师完成试样审核。还需完成备案、隐私告知、图片使用授权及适用的生成式 AI 服务合规确认；图片默认不用于训练。
-
-### 后端与协议测试
-
-在 `D:\SnapBlock-Backend` 执行（首次先运行 `pnpm install --frozen-lockfile`）：
-
-```bash
-pnpm build       # 构建引擎
-pnpm test        # 测试引擎
-pnpm type-check  # 检查引擎 JavaScript
-uv run --project apps/backend pytest -c apps/backend/pyproject.toml apps/backend/tests -q
-uv run --project apps/backend ruff check apps/backend
-uv run --project apps/backend python apps/backend/manage.py check --settings=config.test_settings
-```
-
-默认使用 SQLite 与内存检查点执行单元测试，PostgreSQL/Redis 集成测试会显式跳过。设置 `SNAPBLOCK_TEST_DATABASE_URL`（数据库名必须以 `snapblock_test` 开头）及 `SNAPBLOCK_TEST_REDIS_URL` 指向**独立测试服务**后，重跑 pytest 可验证数据库行锁、支付并发、持久检查点恢复及实际队列投递。禁止指向业务数据库；pytest 会创建并清理测试数据库。Python / 引擎测试的 CI 配置为 `D:\SnapBlock-Backend\.github\workflows\verify.yml`。
-
-客户端测试在 `D:\SnapBlock` 执行 `pnpm --filter @snapblock/web test`；`D:\SnapBlock\.github\workflows\verify.yml` 仅测试和构建客户端。
-
-## 开发命令
-
-以下命令在前端仓库 `D:\SnapBlock` 执行，不包含后端或协议引擎：
-
-```bash
-pnpm dev              # 浏览器开发（Vite，http://localhost:5173）
-pnpm dev:desktop      # 桌面壳开发（Tauri + 同一套 Web UI）
-pnpm test             # 运行 core 单元测试
-pnpm type-check       # 全工作区 TypeScript 检查
-pnpm build            # 构建 core、blocks、platform、web
-pnpm build:desktop    # 构建桌面安装包（需 Rust + Tauri 环境）
-```
-
-### 浏览器 vs 桌面安装包
-
-| 模式 | 命令 | 说明 |
-|------|------|------|
-| 浏览器 | `pnpm dev` | 日常开发，HMR 最快 |
-| 桌面版 | `pnpm dev:desktop` | 同一 UI，原生打开/保存 `.snapblock.json` |
-
-平台差异通过 `@snapblock/platform` 抽象；UI 与打版逻辑仍只在 `apps/web` 维护一份。
-
-单独预览 Web 生产构建：
-
-```bash
-pnpm --filter @snapblock/web build
+pnpm --filter @snapblock/web... -r build
 pnpm --filter @snapblock/web preview
 ```
 
-## 架构说明（简版）
+构建结果位于 `apps/web/dist`。预览地址以终端输出为准，默认是 http://localhost:4173 。不要直接双击构建目录中的 HTML 文件。
 
+静态托管时发布 `apps/web/dist` 的内容。当前路由使用 History 模式，应将找不到静态文件的页面请求回退到 `index.html`，以支持直接访问或刷新 `/project/:id`。默认构建面向站点根路径；子路径发布需要同步调整 Vite 的 `base` 与路由基路径。
+
+### 完整客户端检查
+
+```bash
+pnpm test
+pnpm --filter @snapblock/web test
+pnpm --filter @snapblock/web... -r build
+pnpm type-check
 ```
-用户操作 (Vue UI)
-    ↓
-Pinia (project / pattern store) — 平台本地工作区持久化
-    ↓
-BlockDefinition.generate() — @snapblock/blocks
-    ↓
-bodyToCutWidth / 几何 — @snapblock/core
-    ↓
-PatternPiece[] → Konva 画布渲染
+
+`pnpm test` 覆盖 `core` 和 `platform`，Web 测试需单独执行。全工作区类型检查放在构建之后，确保工作区包的类型声明已生成；测试及 Vite 开发不依赖预先存在的构建产物。
+
+### 命令速查
+
+| 命令 | 用途 |
+|------|------|
+| `pnpm dev` | Web 开发服务器 |
+| `pnpm --filter @snapblock/web... -r build` | 按依赖顺序构建 Web 及其工作区依赖，推荐用于纯 Web 构建 |
+| `pnpm build:web` | 仅构建 Web；先确保工作区依赖已构建 |
+| `pnpm --filter @snapblock/web preview` | 本机预览 Web 生产构建 |
+| `pnpm test` | 核心算法和平台测试 |
+| `pnpm --filter @snapblock/web test` | 编辑状态、DXF 和客户端交互逻辑测试 |
+| `pnpm type-check` | 全工作区 TypeScript 检查 |
+| `pnpm dev:desktop` | 桌面开发，自动启动共用 Web 界面 |
+| `pnpm build:desktop` | 构建桌面安装包 |
+| `pnpm build` | 构建所有工作区，包括桌面安装包，需要原生开发环境 |
+
+### 桌面开发
+
+桌面版与浏览器共用同一套编辑界面。除 Node.js 和 pnpm 外，还需 Rust/Cargo 与目标系统的 Tauri 2 开发依赖；Windows 需要 MSVC C++ 构建工具和 WebView2，macOS 需要 Xcode Command Line Tools，Linux 需要对应 WebKitGTK 等系统依赖。
+
+```bash
+pnpm dev:desktop
 ```
 
-- **本地路径**：打版在浏览器计算，平台层保存本地项目，离线编辑不依赖云服务。
-- **云端路径**：Vue → Django / PostgreSQL → Outbox / Redis / Celery → LangGraph → 固定 Node 程序 → 现有 core + blocks。
-- **保存冲突**：云项目更新需携带打开时的版本号；跨设备冲突会拒绝覆盖。页面刷新失去版本基线时需重新打开云项目或另存副本。
+桌面开发配置使用 5173 端口，应确保该端口可用。生成安装包前先构建客户端依赖：
 
-详细设计、数据流、扩展路线见 **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**。
+```bash
+pnpm --filter @snapblock/web... -r build
+pnpm build:desktop
+```
 
-## 新增版型块（开发者）
+Web 使用浏览器本地工作区；桌面版提供应用本地工作区和原生打开/保存对话框。不同浏览器、站点地址和桌面实例不共享本地存储，建议定期导出项目文件备份。
 
-1. 在 `packages/blocks/src/swim/` 或 `yoga/` 下实现 `BlockDefinition`。
-2. 在 `packages/blocks/src/index.ts` 的 `ALL_BLOCKS` 中注册。
-3. 运行 `pnpm dev`，侧边栏会自动按 `category` 分组展示。
+## 项目文件与 DXF
 
-## DXF 导出
+「导出项目」保存可继续编辑的项目 JSON；「导出 DXF」只导出**当前服装中可见的裁片与草稿**，不是整个项目。
 
-编辑页右上角的「导出 DXF」导出当前服装的可见裁片和草稿，不是整个项目；「导出项目」仍保存可继续编辑的 JSON。转换在客户端完成，无需上传版图。
+- DXF 使用 AutoCAD 2007（AC1021），长度单位为毫米，几何保持 1:1 和当前布局。
+- 净样位于 L14；开启缝份显示时附带毛样 L1。净样/毛样/双线视图只控制画布显示，不单独裁减导出内容。
+- 导出设置中**文字默认开启、布纹默认关闭**，每次打开恢复默认选择，不改变画布显示。名称位于 L15，布纹位于 L7。
+- 名称高度按当前画布缩放换算，保持相对裁片的显示比例；缩放不改变 DXF 裁片的实际尺寸。
+- 净样圆弧保留为圆弧段；Bezier 和样条按 0.1 mm 弦差容限折线化。毛样复用画布的稳健缝份轮廓，默认采样容差为 0.05 mm。
+- 净样自交、毛样孔洞/多轮廓或无法可靠计算时，会阻止含毛样导出并显示原因；不会用净样冒充毛样。修复后可重试，仅净样导出不等于通过生产校验。
+- 浏览器下载文件，桌面使用保存对话框。数字图层映射不代表完整 AAMA/ASTM 交换认证，生产使用前应在目标 CAD 中核对轮廓与尺寸。
 
-文件使用 AutoCAD 2007 DXF（AC1021），毫米 1:1，保留当前编辑状态及裁片布局。始终包含净样（L14）；启用缝份预览时附带毛样（L1），启用布纹时附带布纹线（L7），裁片名称位于 L15。净样/毛样显示模式仅影响画布，不裁减导出内容。
+## 开发与后续能力
 
-圆弧保留为圆弧段，Bezier 和样条以 0.1 mm 弦差容限折线化；毛样沿用现有缝份算法的近似轮廓。数字图层沿用内部 AAMA 映射，但本功能是通用 DXF 导出，不代表完整 AAMA/ASTM 交换认证；生产使用前应在目标 CAD 中核对尺寸和轮廓。浏览器下载文件，桌面端使用保存对话框。
+新增版型块时，在 `packages/blocks/src/swim/` 或 `yoga/` 实现 `BlockDefinition`，在 `ALL_BLOCKS` 注册，并验证默认参数与边界参数生成的裁片。数据流、松量计算、曲线和平台职责见 [客户端架构](./docs/ARCHITECTURE.md)。
 
-## 路线图（规划）
-
-开发计划按四模块拆分，**当前优先绘图模块**，详见 [docs/plans/DRAWING.md](./docs/plans/DRAWING.md) 与 [docs/PATTERN_CAD_FEATURES.md](./docs/PATTERN_CAD_FEATURES.md)。
-
-- [ ] **绘图**：CadEngine 统一、镜像/对称、工业缝份、刀口对条、工业 DXF 交换、PDF 导出
-- [ ] **排版放料**：排料、放码（占位，见 `docs/plans/LAYOUT_NESTING.md`）
-- [ ] **AI**：图片到参数、人工确认与试样生成链路已实现，真实样本评测和专业试样验收待完成。
-- [ ] **基础设施**：用户、云项目、套餐、支付与后台代码已实现，真实供应商联调和生产运维验收待完成。
+尚待完善的客户端能力包括配缝与刀口、公式约束、DXF 导入、PDF/分幅打印。**放码与排料是独立模块**：前者生成不同尺码的裁片，后者把确定尺码的裁片排到布幅上；当前都不应视为已交付功能。
 
 ## 许可证
 
-共享算法（`packages/core`、`packages/blocks`）的许可证与公开范围尚未决定，前端也不能视为已有开源许可证。`package.json` 中 `"private": true` 仅禁止 npm 发布，不代表 GitHub 仓库权限。对外发布前需明确许可证与公开边界；本次迁移仅为本地分仓，未创建或配置远程仓库。
+仓库暂未提供开源许可证，使用与分发前需明确授权范围。`package.json` 中的 `"private": true` 仅阻止 npm 包发布，不代表开源许可或仓库可见性。
