@@ -1432,11 +1432,11 @@ onUnmounted(() => {
                 @click.stop
               />
               <v-path
-                v-else-if="showNetLine"
+                v-else-if="showNetLine || item.invalid"
                 :config="{
                   data: item.pathData,
                   fill: item.color + (isPieceSelected(item.id) ? '55' : '33'),
-                  stroke: '#1a1a18',
+                  stroke: item.invalid ? '#ef4444' : '#1a1a18',
                   strokeWidth: (isPieceSelected(item.id) ? 2 : 1.5) / scale,
                   dash: [4 / scale, 3 / scale],
                   fillRule: 'evenodd',

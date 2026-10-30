@@ -5,6 +5,7 @@ import {
   internalLayerToAama,
   offsetPieceSeamOutline,
   resolveEdgeAllowances,
+  SeamOutlineError,
   type CadEntity,
   type PathVertex,
   type PatternPiece,
@@ -142,16 +143,23 @@ export function exportPatternDxf(
   }
 
   for (const piece of pieces) {
-    if (piece.vertices.length < 3) continue
+    if (piece.vertices.length < 3) {
+      if (options.showSeamAllowance) throw new Error(`裁片「${piece.name}」不足三个顶点，无法导出含毛样的 DXF。`)
+      continue
+    }
     addPath(piece.vertices, true, AAMA_LAYER.sewLine)
     if (options.showSeamAllowance) {
       const allowances = resolveEdgeAllowances(piece, options.seamAllowance)
       finite(...allowances)
       if (allowances.some((value) => value < 0)) throw new Error('缝份不能为负数，无法导出 DXF。')
-      const outline = allowances.every((value) => value < 1e-9)
-        ? piece.vertices
-        : offsetPieceSeamOutline(piece.vertices, allowances)
-      addPath(outline, true, AAMA_LAYER.boundary)
+      try {
+        const sampled = offsetPieceSeamOutline(piece.vertices, allowances)
+        const outline = allowances.every((value) => value === 0) ? piece.vertices : sampled
+        addPath(outline, true, AAMA_LAYER.boundary)
+      } catch (error) {
+        if (!(error instanceof SeamOutlineError)) throw error
+        throw new Error(`裁片「${piece.name}」：${error.message} 无法导出含毛样的 DXF。`)
+      }
     }
     const center = centroid(piece.vertices)
     if (options.showGrain) {

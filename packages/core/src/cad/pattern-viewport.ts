@@ -1,7 +1,7 @@
 import type { PatternPiece, Point2D } from '../types.js'
 import { buildPathData, flattenVertices } from '../geometry/path.js'
 import { resolveEdgeAllowances } from '../seams/allowance.js'
-import { offsetPieceSeamOutline } from '../seams/offset-path.js'
+import { offsetPieceSeamOutline, SeamOutlineError } from '../seams/offset-path.js'
 import type { SeamLineView } from '../seams/allowance.js'
 import type { CadDocument } from './document.js'
 import { buildPieceRenderDataFromDocument } from './adapters/pattern.js'
@@ -51,8 +51,12 @@ function buildSeamMaps(
 
     const defaultCm = piece.defaultSeamAllowance ?? options.seamAllowance
     const edgeAllowances = resolveEdgeAllowances(piece, defaultCm)
-    const outline = offsetPieceSeamOutline(piece.vertices, edgeAllowances)
-    seamOutlines.set(piece.id, outline.length >= 3 ? outline : flat)
+    try {
+      seamOutlines.set(piece.id, offsetPieceSeamOutline(piece.vertices, edgeAllowances))
+    } catch (error) {
+      if (!(error instanceof SeamOutlineError)) throw error
+      seamOutlines.set(piece.id, [])
+    }
   }
 
   return { seamOutlines, flatPointsMap }
@@ -63,7 +67,14 @@ export function buildPatternPieceViews(
   pieces: PatternPiece[],
   options: PatternViewportOptions,
 ): PatternPieceView[] {
-  const { seamOutlines, flatPointsMap } = buildSeamMaps(pieces, options)
+  return pieceViewsFromMaps(doc, pieces, buildSeamMaps(pieces, options))
+}
+
+function pieceViewsFromMaps(
+  doc: CadDocument,
+  pieces: PatternPiece[],
+  { seamOutlines, flatPointsMap }: ReturnType<typeof buildSeamMaps>,
+): PatternPieceView[] {
   const renderRows = buildPieceRenderDataFromDocument(doc, seamOutlines, flatPointsMap)
   const renderById = new Map(renderRows.map((row) => [row.id, row]))
 
@@ -93,9 +104,9 @@ export function buildPatternRenderBundle(
   options: PatternViewportOptions,
   render: (seamOutlines: Map<string, Point2D[]>) => RenderLayer[],
 ): PatternRenderBundle {
-  const { seamOutlines } = buildSeamMaps(pieces, options)
+  const maps = buildSeamMaps(pieces, options)
   return {
-    pieceViews: buildPatternPieceViews(doc, pieces, options),
-    layers: render(seamOutlines),
+    pieceViews: pieceViewsFromMaps(doc, pieces, maps),
+    layers: render(maps.seamOutlines),
   }
 }

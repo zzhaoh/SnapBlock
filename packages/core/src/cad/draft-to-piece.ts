@@ -1,6 +1,6 @@
 import type { PathVertex, PatternPiece, Point2D } from '../types.js'
 import { cloneVertex, flattenVertices, materializePathSplines, splitPathEdgeAt } from '../geometry/path.js'
-import { polygonSignedArea } from '../validation/piece-validation.js'
+import { polygonSignedArea } from '../geometry/intersections.js'
 import { createId } from '../project.js'
 import { draftEntityToPath, isEditableDraftPath } from './draft-path.js'
 import type { CadEntity } from './types.js'

@@ -165,6 +165,111 @@ export function materializePathSplines(vertices: PathVertex[], closed = true): P
   return result
 }
 
+export function samplePathEdgesAdaptive(
+  vertices: PathVertex[],
+  options: {
+    toleranceCm?: number
+    maxOffsetCm?: number
+    onSegmentBounds?: (bounds: Point2D[]) => void
+  } = {},
+): Point2D[][] {
+  const tolerance = options.toleranceCm ?? 0.005
+  const offset = options.maxOffsetCm ?? 0
+  if (!Number.isFinite(tolerance) || tolerance <= 0 || !Number.isFinite(offset) || offset < 0) {
+    throw new Error('曲线采样精度或缝份宽度无效。')
+  }
+  for (const vertex of vertices) {
+    for (const p of [vertex, vertex.handleIn, vertex.handleOut]) {
+      if (p && (!Number.isFinite(p.x) || !Number.isFinite(p.y))) throw new Error('曲线包含无效坐标。')
+    }
+    if (vertex.arcBulge !== undefined && !Number.isFinite(vertex.arcBulge)) throw new Error('圆弧参数无效。')
+  }
+  let pointCount = 0
+  const cosineLimit = offset > 0 ? offset / (offset + tolerance / 2) : 0
+  function append(points: Point2D[], p: Point2D) {
+    if (++pointCount > 4096 || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+      throw new Error('曲线过于复杂，无法在指定精度内生成缝份。')
+    }
+    points.push({ x: p.x, y: p.y })
+  }
+  function subdivide(points: Point2D[], controls: Point2D[], depth: number) {
+    const a = controls[0]!
+    const b = controls[controls.length - 1]!
+    const chord = { x: b.x - a.x, y: b.y - a.y }
+    const length = Math.hypot(chord.x, chord.y)
+    const flat = controls.slice(1, -1).every((p) => distancePointFromSegment(p, a, b) <= tolerance / 2)
+    const aligned = controls.slice(1).every((p, i) => {
+      const dx = p.x - controls[i]!.x
+      const dy = p.y - controls[i]!.y
+      const len = Math.hypot(dx, dy)
+      return len === 0 || (length > 0 && (dx * chord.x + dy * chord.y) / (len * length) >= cosineLimit)
+    })
+    if (flat && aligned) {
+      append(points, b)
+      options.onSegmentBounds?.(controls.map((p) => ({ x: p.x, y: p.y })))
+      return
+    }
+    if (depth >= 20) throw new Error('曲线存在退化折返或精度不足，无法生成缝份。')
+    const left = [a]
+    const right = [b]
+    let row = controls
+    while (row.length > 1) {
+      row = row.slice(1).map((p, i) => interpolatePoint(row[i]!, p, 0.5))
+      left.push(row[0]!)
+      right.unshift(row[row.length - 1]!)
+    }
+    subdivide(points, left, depth + 1)
+    subdivide(points, right, depth + 1)
+  }
+  return vertices.map((from, i) => {
+    const to = vertices[(i + 1) % vertices.length]!
+    const points: Point2D[] = []
+    append(points, from)
+    switch (getEdgeMode(from)) {
+      case 'quadratic':
+        subdivide(points, [from, from.handleOut ?? interpolatePoint(from, to, 0.5), to], 0)
+        break
+      case 'cubic':
+        subdivide(points, [from, from.handleOut ?? from, to.handleIn ?? to, to], 0)
+        break
+      case 'spline':
+        subdivide(points, [from, ...splineControls(vertices, i, true), to], 0)
+        break
+      case 'arc': {
+        const bulge = from.arcBulge ?? 0.25
+        const arc = arcSvgParams(from, to, bulge)
+        if (!arc) {
+          append(points, to)
+          options.onSegmentBounds?.([{ x: from.x, y: from.y }, { x: to.x, y: to.y }])
+          break
+        }
+        const angleStep = Math.min(Math.PI / 2, 2 * Math.acos(Math.max(-1, 1 - tolerance / (2 * (arc.radius + offset)))))
+        const sweep = 4 * Math.atan(bulge)
+        const steps = Math.max(1, Math.ceil(Math.abs(sweep) / angleStep))
+        if (!Number.isFinite(steps) || steps + pointCount > 4096) throw new Error('圆弧过于复杂，无法在指定精度内生成缝份。')
+        const centerOffset = (1 - bulge * bulge) / (4 * bulge)
+        const cx = (from.x + to.x) / 2 - (to.y - from.y) * centerOffset
+        const cy = (from.y + to.y) / 2 + (to.x - from.x) * centerOffset
+        for (let step = 1; step <= steps; step++) {
+          const previous = points.at(-1)!
+          const end = pathEdgePointAt(vertices, i, step / steps)
+          append(points, end)
+          if (options.onSegmentBounds) {
+            const mid = pathEdgePointAt(vertices, i, (step - 0.5) / steps)
+            const cosine = Math.cos(sweep / steps / 2)
+            options.onSegmentBounds([previous, { x: cx + (mid.x - cx) / cosine, y: cy + (mid.y - cy) / cosine }, end])
+          }
+        }
+        break
+      }
+      default:
+        append(points, to)
+        options.onSegmentBounds?.([{ x: from.x, y: from.y }, { x: to.x, y: to.y }])
+    }
+    return points
+  })
+}
+
 function sampleEdge(
   vertices: PathVertex[],
   edgeIndex: number,

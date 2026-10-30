@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPieceMeasurementReport,
   findPathSelfIntersections,
-  findPolylineSelfIntersections,
-  segmentsIntersect,
   validatePatternPiece,
 } from './piece-validation.js'
+import { findPolylineSelfIntersections, segmentsIntersect } from '../geometry/intersections.js'
 import type { PatternPiece } from '../types.js'
 
 describe('segmentsIntersect', () => {
@@ -72,6 +71,36 @@ describe('findPathSelfIntersections', () => {
 })
 
 describe('validatePatternPiece', () => {
+  it.each([
+    { name: '同一贝塞尔边的回环', vertices: [
+      { x: 0, y: 0, outgoing: 'cubic' as const, handleOut: { x: 10, y: -10 } },
+      { x: 1, y: 0, handleIn: { x: -10, y: -10 } }, { x: 12, y: 12 }, { x: 0, y: 12 },
+    ] },
+    { name: '原始相邻边在端点以外相交', vertices: [
+      { x: 0, y: 0 }, { x: 10, y: 0, outgoing: 'cubic' as const, handleOut: { x: -5, y: -5 } },
+      { x: 10, y: 10, handleIn: { x: -5, y: 5 } }, { x: 0, y: 10 },
+    ] },
+  ])('detects $name instead of skipping its segments', ({ name, vertices }) => {
+    const result = validatePatternPiece({ id: 'crossing', name, vertices }, { checkSeam: true, defaultSeamAllowance: 1 })
+    expect(result.valid).toBe(false)
+    expect(result.issues.some((issue) => issue.code === 'net_self_intersection')).toBe(true)
+  })
+
+  it('reports seam topology as an error, not a valid piece with a warning', () => {
+    const vertices = [[0, 0], [4, 0], [4, 4], [2, 4], [2, 8], [8, 8], [8, 4], [6, 4], [6, 0], [10, 0], [10, 10], [0, 10]]
+      .map(([x, y]) => ({ x: x!, y: y! }))
+    const piece = { id: 'hole', name: '孔洞', vertices }
+    expect(validatePatternPiece(piece, { checkSeam: false }).valid).toBe(true)
+    const result = validatePatternPiece(piece, { defaultSeamAllowance: 1.1 })
+    expect(result.valid).toBe(false)
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'seam_topology', severity: 'error' }))
+  })
+
+  it('returns an error rather than crashing on an invalid imported coordinate', () => {
+    const piece = { id: 'invalid', name: '无效', vertices: [{ x: Infinity, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }] }
+    expect(validatePatternPiece(piece).issues).toContainEqual(expect.objectContaining({ code: 'invalid_geometry', severity: 'error' }))
+  })
+
   it('passes valid square', () => {
     const piece: PatternPiece = {
       id: 'sq',

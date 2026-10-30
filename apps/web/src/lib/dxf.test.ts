@@ -1,6 +1,7 @@
 import { ALL_BLOCKS } from '@snapblock/blocks'
 import {
   DEFAULT_FABRICS, DEFAULT_MEASUREMENTS,
+  buildPatternPieceViews, patternPiecesToDocument, findPolylineSelfIntersections,
   type CadEntity, type PathVertex, type PatternPiece, type Point2D, type PolylineEntity,
 } from '@snapblock/core'
 import DxfParser, {
@@ -133,12 +134,12 @@ describe('exportPatternDxf：独立解析的交换格式', () => {
     const piece = rectangle({ vertices: [
       { x: 1, y: 2, outgoing: 'arc', arcBulge: 0.5 },
       { x: 11, y: 2, outgoing: 'arc' },
-      { x: 11, y: 12, outgoing: 'arc', arcBulge: -0.75 },
+      { x: 11, y: 12, outgoing: 'arc', arcBulge: -0.25 },
     ] })
     const drawing = parse([piece], [], { seamAllowance: 0, showSeamAllowance: true })
     const net = only(drawing, 'LWPOLYLINE', '14')
     expect(net.shape).toBe(true)
-    expect(net.vertices.map((v) => v.bulge)).toEqual([-0.5, -0.25, 0.75])
+    expect(net.vertices.map((v) => v.bulge)).toEqual([-0.5, -0.25, 0.25])
     expect(only(drawing, 'LWPOLYLINE', '1').vertices).toEqual(net.vertices)
   })
 
@@ -208,6 +209,64 @@ describe('exportPatternDxf：独立解析的交换格式', () => {
     }
     expect(after.header.$INSUNITS).toBe(4)
     if (selection.showLabels) expect(only(after, 'TEXT', '15').textHeight).toBe(11)
+  })
+})
+
+describe('稳健缝份的画布与 DXF 一致性', () => {
+  it('rejects incomplete pieces instead of silently omitting them from a cutting file', () => {
+    const incomplete = rectangle({ id: 'short', name: '未闭合片', vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }] })
+    expect(() => parse([rectangle(), incomplete], [], { showSeamAllowance: true })).toThrow(/未闭合片/)
+  })
+
+  it('exports the cleaned folded-handle outline exactly as displayed, without changing the net', () => {
+    const piece = rectangle({ vertices: [
+      { x: 0, y: 0, outgoing: 'cubic', handleOut: { x: 1.7146855840091493, y: -3.4293711680182986 } },
+      { x: 6.963886275353524, y: -4.4078202000373015, outgoing: 'cubic',
+        handleIn: { x: 4.409420052021231, y: -4.898644568030733 },
+        handleOut: { x: 5.06629838685856, y: -9.125300270457886 } },
+      { x: 12, y: 0, handleIn: { x: 10.71468558400915, y: -2.5706288319817014 } },
+      { x: 12, y: 12 }, { x: 0, y: 12 },
+    ], defaultSeamAllowance: 0.6, edgeSeamAllowances: [
+      { edgeIndex: 0, valueCm: 1.2 }, { edgeIndex: 1, valueCm: 1.2 }, { edgeIndex: 3, valueCm: 2 },
+    ] })
+    const before = structuredClone(piece)
+    const settings = { ...options, showSeamAllowance: true }
+    const view = buildPatternPieceViews(patternPiecesToDocument([piece]), [piece], settings)[0]!
+    const canvasPoints = Array.from(view.seamPathData.matchAll(/[ML] ([\d.e+-]+) ([\d.e+-]+)/g),
+      (match) => ({ x: Number(match[1]), y: Number(match[2]) }))
+    const drawing = parse([piece], [], settings)
+    const exported = only(drawing, 'LWPOLYLINE', '1').vertices.map((p) => ({ x: p.x / 10, y: -p.y / 10 }))
+    expect(exported).toHaveLength(canvasPoints.length)
+    exported.forEach((point, i) => expectPoint(point, canvasPoints[i]!))
+    expect(findPolylineSelfIntersections(exported)).toEqual([])
+    expect(only(drawing, 'LWPOLYLINE', '14').vertices).toEqual(only(parse([piece]), 'LWPOLYLINE', '14').vertices)
+    expect(piece).toEqual(before)
+  })
+
+  it.each([0, 1])('rejects self-intersecting source arcs even with %s cm seam', (seamAllowance) => {
+    const piece = rectangle({ vertices: [
+      { x: 1, y: 2, outgoing: 'arc', arcBulge: 0.5 },
+      { x: 11, y: 2, outgoing: 'arc' },
+      { x: 11, y: 12, outgoing: 'arc', arcBulge: -0.75 },
+    ] })
+    expect(() => parse([piece], [], { showSeamAllowance: true, seamAllowance })).toThrow(/前片.*自交/)
+    const netOnly = parse([piece])
+    expect(only(netOnly, 'LWPOLYLINE', '14').vertices.map((v) => v.bulge)).toEqual([-0.5, -0.25, 0.75])
+    const view = buildPatternPieceViews(patternPiecesToDocument([piece]), [piece], { ...options, showSeamAllowance: true })[0]!
+    expect(view.seamPathData).toBe('')
+    expect(view.pathData).toContain(' A ')
+  })
+
+  it('hides an invalid seam instead of pretending the net is the seam, and blocks its export', () => {
+    const piece = rectangle({ vertices: [[0, 0], [4, 0], [4, 4], [2, 4], [2, 8], [8, 8], [8, 4], [6, 4], [6, 0], [10, 0], [10, 10], [0, 10]]
+      .map(([x, y]) => ({ x: x!, y: y! })) })
+    const valid = rectangle({ id: 'valid' })
+    const settings = { ...options, showSeamAllowance: true, seamAllowance: 1.1 }
+    const views = buildPatternPieceViews(patternPiecesToDocument([piece, valid]), [piece, valid], settings)
+    expect(views[0]!.seamPathData).toBe('')
+    expect(views[0]!.pathData).toContain(' L ')
+    expect(views[1]!.seamPathData).not.toBe('')
+    expect(() => parse([piece, valid], [], settings)).toThrow(/孔洞.*无法导出/)
   })
 })
 

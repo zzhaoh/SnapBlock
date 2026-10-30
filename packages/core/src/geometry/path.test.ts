@@ -15,9 +15,81 @@ import {
   nearestPointOnPathEdge,
   pathEdgePointAt,
   sampleEdgePolyline,
+  samplePathEdgesAdaptive,
   setEdgeMode,
   splitPathEdgeAt,
 } from './path.js'
+import { nearestEdge } from './point.js'
+
+describe('samplePathEdgesAdaptive', () => {
+  it.each(['line', 'quadratic', 'cubic', 'spline', 'arc'] as const)('bounds %s chord error and keeps endpoints without mutating input', (outgoing) => {
+    const vertices: PathVertex[] = [
+      { x: 0, y: 0, outgoing, handleOut: { x: 3, y: -10 }, arcBulge: 0.8 },
+      { x: 12, y: 0, handleIn: { x: 9, y: 10 } },
+      { x: 12, y: 12 }, { x: 0, y: 12 },
+    ]
+    const before = structuredClone(vertices)
+    const edges = samplePathEdgesAdaptive(vertices, { toleranceCm: 0.005, maxOffsetCm: 2 })
+    expect(vertices).toEqual(before)
+    expect(edges).toHaveLength(4)
+    const sampled = edges[0]!
+    expect(sampled[0]).toEqual({ x: 0, y: 0 })
+    expect(sampled.at(-1)).toEqual({ x: 12, y: 0 })
+    expect(edges[1]).toHaveLength(2)
+    for (let i = 0; i <= 1000; i++) {
+      const point = pathEdgePointAt(vertices, 0, i / 1000)
+      expect(Math.sqrt(nearestEdge(point.x, point.y, sampled).distSq)).toBeLessThanOrEqual(0.005)
+    }
+  })
+
+  it('does not mistake an S bend with a midpoint on the chord for a straight line', () => {
+    const vertices: PathVertex[] = [
+      { x: 0, y: 0, outgoing: 'cubic', handleOut: { x: 3, y: -10 } },
+      { x: 12, y: 0, handleIn: { x: 9, y: 10 } }, { x: 0, y: 20 },
+    ]
+    const sampled = samplePathEdgesAdaptive(vertices)[0]!
+    expect(sampled.length).toBeGreaterThan(20)
+    expect(Math.min(...sampled.map((p) => p.y))).toBeLessThan(-2)
+    expect(Math.max(...sampled.map((p) => p.y))).toBeGreaterThan(2)
+  })
+
+  it.each([-2, -0.25, 0.25, 2])('samples signed and major arcs with bulge %s', (arcBulge) => {
+    const vertices: PathVertex[] = [{ x: 0, y: 0, outgoing: 'arc', arcBulge }, { x: 10, y: 0 }, { x: 5, y: 20 }]
+    const sampled = samplePathEdgesAdaptive(vertices)[0]!
+    for (let i = 0; i <= 1000; i++) {
+      const p = pathEdgePointAt(vertices, 0, i / 1000)
+      expect(Math.sqrt(nearestEdge(p.x, p.y, sampled).distSq)).toBeLessThan(0.005)
+    }
+  })
+
+  it('allocates more samples for tighter tolerance or larger offset', () => {
+    const vertices: PathVertex[] = [
+      { x: 0, y: 0, outgoing: 'quadratic', handleOut: { x: 6, y: -10 } },
+      { x: 12, y: 0 }, { x: 12, y: 12 }, { x: 0, y: 12 },
+    ]
+    const coarse = samplePathEdgesAdaptive(vertices, { toleranceCm: 0.1 })[0]!.length
+    expect(samplePathEdgesAdaptive(vertices, { toleranceCm: 0.001 })[0]!.length).toBeGreaterThan(coarse)
+    expect(samplePathEdgesAdaptive(vertices, { toleranceCm: 0.1, maxOffsetCm: 100 })[0]!.length).toBeGreaterThan(coarse)
+  })
+
+  it('uses only endpoints for straight Beziers and rejects unresolved backtracking', () => {
+    const vertices: PathVertex[] = [
+      { x: 0, y: 0, outgoing: 'cubic', handleOut: { x: 4, y: 0 } },
+      { x: 12, y: 0, handleIn: { x: 8, y: 0 } }, { x: 0, y: 12 },
+    ]
+    expect(samplePathEdgesAdaptive(vertices)[0]).toHaveLength(2)
+    vertices[0]!.handleOut = { x: 30, y: 0 }
+    vertices[1]!.handleIn = { x: -30, y: 0 }
+    expect(() => samplePathEdgesAdaptive(vertices, { maxOffsetCm: 1 })).toThrow(/退化折返|精度/)
+  })
+
+  it('fails explicitly when the requested precision exceeds the sampling budget', () => {
+    const vertices: PathVertex[] = [{ x: 0, y: 0, outgoing: 'arc', arcBulge: 1 }, { x: 1e8, y: 0 }, { x: 0, y: 1e8 }]
+    expect(() => samplePathEdgesAdaptive(vertices, { toleranceCm: 1e-10 })).toThrow(/精度/)
+    expect(() => samplePathEdgesAdaptive(vertices, { toleranceCm: 0 })).toThrow(/无效/)
+    expect(() => samplePathEdgesAdaptive([{ x: NaN, y: 0 }])).toThrow(/无效/)
+  })
+})
 
 describe('buildPathData', () => {
   it('builds straight polygon path', () => {
