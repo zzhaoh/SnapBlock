@@ -1,10 +1,10 @@
 import type { CurveMode, PathVertex, PatternPiece, Point2D } from '../types.js'
 import { flattenVertices, getEdgeModeAt } from '../geometry/path.js'
 import { boundingBox } from '../geometry/point.js'
-import { inspectPathTopology, polygonSignedArea, type SelfIntersectionHit } from '../geometry/intersections.js'
+import { polygonSignedArea, type SelfIntersectionHit } from '../geometry/intersections.js'
 import { edgeLength } from '../geometry/metrics.js'
 import { resolveEdgeAllowances } from '../seams/allowance.js'
-import { offsetPieceSeamOutline, SeamOutlineError } from '../seams/offset-path.js'
+import { cachedPathTopology, offsetPieceSeamOutline, SeamOutlineError } from '../seams/offset-path.js'
 
 export type ValidationSeverity = 'error' | 'warning'
 
@@ -56,7 +56,7 @@ export interface ValidatePieceOptions {
 }
 
 export function findPathSelfIntersections(vertices: PathVertex[], toleranceCm = 0.005): SelfIntersectionHit[] {
-  const topology = inspectPathTopology(vertices, { toleranceCm })
+  const topology = cachedPathTopology(vertices, { toleranceCm })
   if (!topology.resolved) throw new Error('净样曲线距离过近，无法确认是否自交。')
   return topology.intersections
 }
@@ -74,9 +74,17 @@ export function validatePatternPiece(
     issues.push({ code: 'too_few_vertices', severity: 'error', message: '闭合裁片至少需要 3 个顶点。' })
     return result()
   }
-  let topology: ReturnType<typeof inspectPathTopology>
+  let topology: ReturnType<typeof cachedPathTopology>
+  const checkSeam = options.checkSeam !== false
+  const allowances = checkSeam
+    ? resolveEdgeAllowances(piece, options.defaultSeamAllowance ?? 0)
+    : null
+  const maxOffsetCm = allowances ? Math.max(0, ...allowances) : 0
   try {
-    topology = inspectPathTopology(piece.vertices, { toleranceCm: options.toleranceCm })
+    topology = cachedPathTopology(piece.vertices, {
+      toleranceCm: options.toleranceCm,
+      maxOffsetCm,
+    })
     if (!topology.resolved) throw new Error('净样曲线距离过近，无法确认是否自交；请调整曲线后重试。')
   } catch (error) {
     issues.push({
@@ -102,10 +110,12 @@ export function validatePatternPiece(
       location: first.point, edgeIndices: [first.segmentA, first.segmentB],
     })
   }
-  if (options.checkSeam !== false && !issues.length) {
-    const allowances = resolveEdgeAllowances(piece, options.defaultSeamAllowance ?? 0)
+  if (allowances && !issues.length) {
     try {
-      offsetPieceSeamOutline(piece.vertices, allowances, { toleranceCm: options.toleranceCm })
+      offsetPieceSeamOutline(piece.vertices, allowances, {
+        toleranceCm: options.toleranceCm,
+        topology,
+      })
     } catch (error) {
       if (!(error instanceof SeamOutlineError)) throw error
       issues.push({ code: error.code, severity: 'error', message: error.message })

@@ -1,0 +1,2 @@
+# Preserve downloaded release bytes so SHA-256 is stable across Windows and Linux.
+apps/web/src/contracts/catalog.json -text

@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "protocol:sync": "node scripts/sync-protocol.mjs",
+    "protocol:check": "node scripts/sync-protocol.mjs --check",
+    "protocol:test": "node --test scripts/sync-protocol.test.mjs",
     "dev": "pnpm --filter @snapblock/web dev",
     "dev:desktop": "pnpm --filter @snapblock/desktop dev",
     "build": "pnpm -r build",
@@ -13,6 +16,6 @@
     "type-check": "pnpm -r type-check"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

@@ -15,6 +15,8 @@ export interface PatternViewportOptions {
   showGrain?: boolean
   /** 净样 / 毛样 / 双线显示（AAMA L14 / L1） */
   seamLineView?: SeamLineView
+  /** 拖动预览：跳过缝份偏移，毛样暂用净样曲线 */
+  previewNetOnly?: boolean
 }
 /** 画布裁片视图（净样 / 毛样 path + 元数据） */
 export interface PatternPieceView extends PatternPiece {
@@ -44,7 +46,7 @@ function buildSeamMaps(
     const flat = flattenVertices(piece.vertices)
     flatPointsMap.set(piece.id, flat)
 
-    if (!options.showSeamAllowance) {
+    if (options.previewNetOnly || !options.showSeamAllowance) {
       seamOutlines.set(piece.id, flat)
       continue
     }
@@ -67,13 +69,14 @@ export function buildPatternPieceViews(
   pieces: PatternPiece[],
   options: PatternViewportOptions,
 ): PatternPieceView[] {
-  return pieceViewsFromMaps(doc, pieces, buildSeamMaps(pieces, options))
+  return pieceViewsFromMaps(doc, pieces, buildSeamMaps(pieces, options), options)
 }
 
 function pieceViewsFromMaps(
   doc: CadDocument,
   pieces: PatternPiece[],
   { seamOutlines, flatPointsMap }: ReturnType<typeof buildSeamMaps>,
+  options: PatternViewportOptions,
 ): PatternPieceView[] {
   const renderRows = buildPieceRenderDataFromDocument(doc, seamOutlines, flatPointsMap)
   const renderById = new Map(renderRows.map((row) => [row.id, row]))
@@ -82,10 +85,11 @@ function pieceViewsFromMaps(
     const row = renderById.get(piece.id)
     const flat = flatPointsMap.get(piece.id) ?? []
     // 净样线必须用 piece.vertices（含贝塞尔/样条元数据）；CAD 实体仅支持 line/arc bulge
+    const pathData = buildPathData(piece.vertices)
     return {
       ...piece,
-      pathData: buildPathData(piece.vertices),
-      seamPathData: row?.seamPathData ?? seamPathFromFlat(flat),
+      pathData,
+      seamPathData: options.previewNetOnly ? pathData : row?.seamPathData ?? seamPathFromFlat(flat),
       flatPoints: flat.length > 0 ? flat : (row?.flatPoints ?? flat),
       entityId: row?.entityId,
     }
@@ -102,11 +106,11 @@ export function buildPatternRenderBundle(
   doc: CadDocument,
   pieces: PatternPiece[],
   options: PatternViewportOptions,
-  render: (seamOutlines: Map<string, Point2D[]>) => RenderLayer[],
+  render?: (seamOutlines: Map<string, Point2D[]>) => RenderLayer[],
 ): PatternRenderBundle {
   const maps = buildSeamMaps(pieces, options)
   return {
-    pieceViews: pieceViewsFromMaps(doc, pieces, maps),
-    layers: render(maps.seamOutlines),
+    pieceViews: pieceViewsFromMaps(doc, pieces, maps, options),
+    layers: render?.(maps.seamOutlines) ?? [],
   }
 }

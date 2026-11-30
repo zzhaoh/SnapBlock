@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { nextTick } from 'vue'
-import { createEmptyProject, pathEdgePointAt, resolveEdgeAllowances, splitPatternPieceBySegment, type PatternPiece } from '@snapblock/core'
+import { createEmptyProject, CUSTOM_PATTERN_BLOCK_ID, pathEdgePointAt, resolveEdgeAllowances, splitPatternPieceBySegment, type PatternPiece } from '@snapblock/core'
 import { usePatternStore } from './pattern'
 import { useProjectStore } from './project'
 import { convertSelectedDraftsToPiecesAction } from '@/lib/convert-drafts'
@@ -31,6 +31,33 @@ function setup(pieces: PatternPiece[] = [original]) {
   const store = usePatternStore()
   return { store, projects }
 }
+
+describe('freeform projects', () => {
+  it('retains freeform geometry through reset, measurement changes, editing and reimport', async () => {
+    const project = createEmptyProject('自由版型')
+    Object.assign(project.garments[0]!, { blockId: CUSTOM_PATTERN_BLOCK_ID, label: '上衣',
+      params: {}, editablePieces: structuredClone([original]), isUserEdited: true,
+      construction: { notes: ['抽褶需试样'], pieces: [], seams: [] } })
+    const projects = useProjectStore()
+    projects.importProject(JSON.stringify(project))
+    const store = usePatternStore()
+    expect(store.block).toBeUndefined()
+    store.syncFromGenerated()
+    store.setMeasurement('bust', 90)
+    store.setFabricId('woven-cotton')
+    await nextTick()
+    expect(store.editablePieces).toEqual([original])
+    store.translatePiece(original.id, 5, 0)
+    store.commitDragSession()
+    store.saveToActiveGarment()
+    const edited = JSON.parse(JSON.stringify(store.editablePieces))
+    projects.importProject(projects.exportCurrentProject())
+    store.loadFromActiveGarment()
+    expect(store.editablePieces).toEqual(edited)
+    expect(projects.activeGarment?.blockId).toBe(CUSTOM_PATTERN_BLOCK_ID)
+    expect(projects.activeGarment?.construction?.notes).toEqual(['抽褶需试样'])
+  })
+})
 
 beforeEach(() => {
   pinia = createPinia()
@@ -65,6 +92,27 @@ describe('shape-preserving editor commands', () => {
     await nextTick()
     store.loadFromActiveGarment()
     expect(store.editablePieces).toEqual(edited)
+  })
+
+  it('updates the net curve during a drag and rebuilds the seam on release', () => {
+    const { store } = setup()
+    const before = store.piecesWithSeam[0]!
+    expect(before.seamPathData).not.toEqual(before.pathData)
+    const validationsBefore = store.pieceValidations
+    store.selectPiece(original.id)
+    store.pushHistory()
+    expect(store.piecesWithSeam[0]!.seamPathData).toEqual(before.seamPathData)
+    expect(store.piecesWithSeam[0]!.seamPathData).not.toEqual(store.piecesWithSeam[0]!.pathData)
+    store.updateVertex(original.id, 2, 14, 12)
+    const during = store.piecesWithSeam[0]!
+    expect(during.pathData).not.toEqual(before.pathData)
+    expect(during.seamPathData).toEqual(during.pathData)
+    expect(store.pieceValidations).toBe(validationsBefore)
+    store.commitDragSession()
+    const after = store.piecesWithSeam[0]!
+    expect(after.pathData).toEqual(during.pathData)
+    expect(after.seamPathData).not.toEqual(after.pathData)
+    expect(store.pieceValidations).not.toBe(validationsBefore)
   })
 
   it('records insert-and-drag as one undo command', () => {

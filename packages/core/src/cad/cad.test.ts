@@ -189,6 +189,23 @@ describe('buildPatternRenderBundle', () => {
     expect(bundle.pieceViews[0]!.pathData).not.toMatch(/^M [\d.]+ [\d.]+ L /)
   })
 
+  it('draws the net curve during preview and omits unused render layers', () => {
+    const engine = createCadEngine([samplePiece])
+    const pieces = engine.toPatternPieces()
+    const full = buildPatternRenderBundle(engine.document, pieces, {
+      seamAllowance: 1,
+      showSeamAllowance: true,
+    })
+    const preview = buildPatternRenderBundle(engine.document, pieces, {
+      seamAllowance: 1,
+      showSeamAllowance: true,
+      previewNetOnly: true,
+    })
+    expect(full.pieceViews[0]!.seamPathData).not.toEqual(full.pieceViews[0]!.pathData)
+    expect(preview.pieceViews[0]!.seamPathData).toBe(preview.pieceViews[0]!.pathData)
+    expect(preview.layers).toEqual([])
+  })
+
   it('preserves bezier metadata through runCommand undo redo', () => {
     const engine = createCadEngine([samplePiece])
     const before = engine.toPatternPieces()

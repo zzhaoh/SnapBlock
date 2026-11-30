@@ -2,9 +2,13 @@ import polygonClipping, { type Polygon } from 'polygon-clipping'
 import type { PathVertex, Point2D } from '../types.js'
 import { findPolylineSelfIntersections, inspectPathTopology, polygonSignedArea } from '../geometry/intersections.js'
 
+type PathTopology = ReturnType<typeof inspectPathTopology>
+
 export interface OffsetPathOptions {
   toleranceCm?: number
   miterLimit?: number
+  /** 已按相同容差和最大缝份采样的拓扑，避免校验与缝份各采样一次 */
+  topology?: PathTopology
 }
 
 export class SeamOutlineError extends Error {
@@ -45,9 +49,10 @@ export function offsetPathVertices(
   if (vertices.length < 3) throw new SeamOutlineError('invalid_seam', '闭合裁片至少需要 3 个顶点。')
   let samples: Point2D[][]
   try {
-    const topology = inspectPathTopology(vertices, {
+    const maxOffsetCm = Math.max(...allowances)
+    const topology = options.topology ?? cachedPathTopology(vertices, {
       toleranceCm: options.toleranceCm,
-      maxOffsetCm: Math.max(...allowances),
+      maxOffsetCm,
     })
     if (topology.intersections.length) {
       throw new SeamOutlineError('net_self_intersection', '净样轮廓自交或重叠，无法生成毛样；请先调整净样。')
@@ -149,21 +154,110 @@ export function offsetPathVertices(
 }
 
 const outlineCache = new Map<string, Point2D[]>()
+const topologyCache = new Map<string, PathTopology>()
+const OUTGOING_CODE: Record<string, number> = {
+  line: 1,
+  quadratic: 2,
+  cubic: 3,
+  arc: 4,
+  spline: 5,
+}
+
+function createHasher() {
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  let count = 0
+  return {
+    mix(n: number) {
+      count += 1
+      if (!Number.isFinite(n)) {
+        const tag = n === Infinity ? 1 : n === -Infinity ? 2 : 3
+        h1 = Math.imul(h1 ^ tag, 0x01000193)
+        h2 = Math.imul(h2 ^ tag, 0xc2b2ae35)
+        return
+      }
+      const bits = BigInt(Math.round(n * 1e8))
+      const lo = Number(bits & 0xffffffffn)
+      const hi = Number((bits >> 32n) & 0xffffffffn)
+      h1 = Math.imul(h1 ^ lo, 0x01000193) ^ hi
+      h2 = Math.imul(h2 ^ hi, 0xc2b2ae35) ^ lo
+    },
+    finish() {
+      return `${h1 >>> 0}-${h2 >>> 0}-${count}`
+    },
+  }
+}
+
+function mixVertex(hasher: ReturnType<typeof createHasher>, vertex: PathVertex) {
+  hasher.mix(vertex.x)
+  hasher.mix(vertex.y)
+  hasher.mix(OUTGOING_CODE[vertex.outgoing ?? 'line'] ?? 0)
+  if (vertex.arcBulge === undefined) hasher.mix(0)
+  else {
+    hasher.mix(1)
+    hasher.mix(vertex.arcBulge)
+  }
+  if (vertex.handleIn) {
+    hasher.mix(1)
+    hasher.mix(vertex.handleIn.x)
+    hasher.mix(vertex.handleIn.y)
+  } else hasher.mix(0)
+  if (vertex.handleOut) {
+    hasher.mix(1)
+    hasher.mix(vertex.handleOut.x)
+    hasher.mix(vertex.handleOut.y)
+  } else hasher.mix(0)
+}
+
+function remember<T>(cache: Map<string, T>, key: string, value: T) {
+  if (cache.size >= 32) cache.delete(cache.keys().next().value!)
+  cache.set(key, value)
+}
+
+/** 按顶点几何缓存曲线拓扑。原地改控制柄会改变键，命中项不会被调用方改写。 */
+export function cachedPathTopology(
+  vertices: PathVertex[],
+  options: { toleranceCm?: number; maxOffsetCm?: number } = {},
+): PathTopology {
+  const tolerance = options.toleranceCm ?? 0.005
+  const maxOffset = options.maxOffsetCm ?? 0
+  const hasher = createHasher()
+  hasher.mix(tolerance)
+  hasher.mix(maxOffset)
+  hasher.mix(vertices.length)
+  for (const vertex of vertices) mixVertex(hasher, vertex)
+  const key = hasher.finish()
+  const cached = topologyCache.get(key)
+  if (cached) return cached
+  const topology = inspectPathTopology(vertices, { toleranceCm: tolerance, maxOffsetCm: maxOffset })
+  remember(topologyCache, key, topology)
+  return topology
+}
 
 export function offsetPieceSeamOutline(
   vertices: PathVertex[],
   edgeAllowances: number[],
   options: OffsetPathOptions = {},
 ): Point2D[] {
-  const key = JSON.stringify(
-    [vertices, edgeAllowances, options.toleranceCm ?? 0.005, options.miterLimit ?? 4],
-    (_, value: unknown) => typeof value === 'number' && !Number.isFinite(value) ? String(value) : value,
-  )
+  const tolerance = options.toleranceCm ?? 0.005
+  const miterLimit = options.miterLimit ?? 4
+  const allowances = vertices.map((_, index) => edgeAllowances[index] ?? 0)
+  if (allowances.some((value) => !Number.isFinite(value) || value < 0)
+    || !Number.isFinite(miterLimit) || miterLimit < 1) {
+    throw new SeamOutlineError('invalid_seam', '缝份宽度必须是非负有限数，尖角限制必须不小于 1。')
+  }
+  const hasher = createHasher()
+  hasher.mix(tolerance)
+  hasher.mix(miterLimit)
+  hasher.mix(vertices.length)
+  for (const vertex of vertices) mixVertex(hasher, vertex)
+  hasher.mix(allowances.length)
+  for (const allowance of allowances) hasher.mix(allowance)
+  const key = hasher.finish()
   const cached = outlineCache.get(key)
   if (cached) return cached.map((point) => ({ ...point }))
   const outline = offsetPathVertices(vertices, edgeAllowances, options)
-  // 画布与校验共用计算结果；按内容键控，避免拖拽原地修改控制柄后命中旧轮廓。
-  if (outlineCache.size >= 32) outlineCache.delete(outlineCache.keys().next().value!)
-  outlineCache.set(key, outline.map((point) => ({ ...point })))
+  // 画布与校验共用计算结果；键含控制柄坐标，原地修改后不会命中旧轮廓。
+  remember(outlineCache, key, outline.map((point) => ({ ...point })))
   return outline
 }

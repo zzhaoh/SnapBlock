@@ -1,0 +1,14 @@
+name: snapblock-frontend
+services:
+  web:
+    image: snapblock-frontend:local
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    environment:
+      BACKEND_URL: ${BACKEND_URL:-http://host.docker.internal:8000}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

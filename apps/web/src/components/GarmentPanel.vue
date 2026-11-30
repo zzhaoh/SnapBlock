@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { getBlockById } from '@snapblock/blocks'
+import { CUSTOM_PATTERN_BLOCK_ID } from '@snapblock/core'
 import { useProjectStore } from '@/stores/project'
 import { usePatternStore } from '@/stores/pattern'
 
@@ -9,6 +10,7 @@ const patternStore = usePatternStore()
 const { currentProject, activeGarmentId } = storeToRefs(projectStore)
 
 function blockName(blockId: string) {
+  if (blockId === CUSTOM_PATTERN_BLOCK_ID) return '自由裁片'
   return getBlockById(blockId)?.name ?? blockId
 }
 

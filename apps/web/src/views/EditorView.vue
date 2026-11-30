@@ -15,6 +15,7 @@ import SnapPanel from '@/components/SnapPanel.vue'
 import SeamPanel from '@/components/SeamPanel.vue'
 import MeasurementReportPanel from '@/components/MeasurementReportPanel.vue'
 import PatternCanvas from '@/components/PatternCanvas.vue'
+import ConstructionPanel from '@/components/ConstructionPanel.vue'
 import { usePatternStore } from '@/stores/pattern'
 import { useProjectStore } from '@/stores/project'
 import { exportProjectViaPlatform } from '@/services/projectFiles'
@@ -157,6 +158,9 @@ function renameProject() {
       <aside class="sidebar">
         <CollapsiblePanel title="服装清单">
           <GarmentPanel />
+        </CollapsiblePanel>
+        <CollapsiblePanel v-if="projectStore.activeGarment?.construction" title="工艺说明">
+          <ConstructionPanel />
         </CollapsiblePanel>
         <CollapsiblePanel title="版型块">
           <BlockSelector />

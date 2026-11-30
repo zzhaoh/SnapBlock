@@ -1,0 +1,9 @@
+# TLS may terminate here or at an external gateway. Use this override for local termination.
+services:
+  web:
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/default.tls.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${TLS_CERT_DIR:?请配置包含 fullchain.pem 和 privkey.pem 的证书目录}:/etc/nginx/certs:ro

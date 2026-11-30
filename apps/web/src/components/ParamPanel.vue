@@ -52,6 +52,7 @@ function onMeasurementInput(key: keyof BodyMeasurements, raw: string) {
 
 <template>
   <div class="param-panel">
+    <p v-if="!block" class="hint">当前为自由裁片。修改人体尺寸或面料只更新项目记录，不会自动重绘裁片；请在画布调整或重新提交生成。</p>
     <div class="field-group">
       <label class="field-label">面料</label>
       <select :value="fabricId" @change="store.setFabricId(($event.target as HTMLSelectElement).value)">

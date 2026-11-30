@@ -181,3 +181,9 @@ apps/desktop ──────────┘
 5. [平台入口](../packages/platform/src/index.ts)、[DXF 编码](../apps/web/src/lib/dxf.ts) 及相应测试。
 
 功能与命令变动时同步更新 README 和本文，区分“已实现”“可选扩展”和“规划”，不以过期路线图代替当前代码状态。
+
+## 10. AI JSON 与独立 HTTP 后端
+
+SnapBlock-Backend 不再打包或调用本仓库的 TypeScript 引擎。前端从 HTTP 接收 specification，由 apps/web/src/lib/pattern-engine 在浏览器调用 core/blocks 检查并生成 SVG/可编辑 Project。确认前必须通过本地几何校验；失败可通过 revise 接口反馈给模型。后端只验证共享 JSON 协议、权限和业务状态，保存原始确认 JSON。
+
+共享协议唯一源为独立 SnapBlock-Shared 仓库，只维护语言无关数据。前后端各自维护版本配置和接入工具：本前端由 protocol.lock.json 锁定版本与 SHA-256，scripts/sync-protocol.mjs 自动获取 apps/web/src/contracts/catalog.json；后端由自己的 Go 工具获取并嵌入同版协议。缓存随各自仓库提交，CI 和 Docker 校验版本与内容，不共享源码目录或运行进程。Vite 与生产 Nginx 仅用 HTTP 转发 /api/、/admin/，构建不 checkout 后端或公共库源码。详见 [协议管理](PROTOCOL.md)。

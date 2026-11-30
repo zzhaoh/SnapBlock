@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
+    "dev": "node ../../scripts/sync-protocol.mjs && vite",
+    "build": "node ../../scripts/sync-protocol.mjs --check && vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "type-check": "vue-tsc --noEmit",
-    "test": "vitest run"
+    "test": "node ../../scripts/sync-protocol.mjs --check && vitest run"
   },
   "dependencies": {
+    "ajv": "^8.17.1",
     "@snapblock/blocks": "workspace:*",
     "@snapblock/core": "workspace:*",
     "@snapblock/platform": "workspace:*",

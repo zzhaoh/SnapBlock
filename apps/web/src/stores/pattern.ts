@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, triggerRef, watch } from 'vue'
 import { ALL_BLOCKS, getBlockById } from '@snapblock/blocks'
 import {
   DEFAULT_FABRICS,
+  CUSTOM_PATTERN_BLOCK_ID,
   DEFAULT_MEASUREMENTS,
   autoLayoutPieces,
   boundingBox,
@@ -122,6 +123,7 @@ export const usePatternStore = defineStore('pattern', () => {
 
   /** shallowRef 不追踪引擎内部变更，每次 mutate 后 triggerRef 刷新视图 */
   function bumpEngine() {
+    if (deferSeam) geometryEpoch += 1
     triggerRef(cadEngine)
   }
 
@@ -156,6 +158,29 @@ export const usePatternStore = defineStore('pattern', () => {
     showGrain: showGrainLine.value,
     seamLineView: seamLineView.value,
   }))
+
+  /**
+   * 拖动开始后 deferSeam 为 true，但不放进响应式依赖。
+   * 选中裁片也会 bump 引擎，且发生在标记置上之前，缓存要到下一帧才重算。
+   * 因此只有手势期间几何再次变更（geometryEpoch 增加）才改画净样。
+   */
+  let deferSeam = false
+  let seamPreviewDrawn = false
+  let geometryEpoch = 0
+  let seamEpochAtGesture = 0
+  const seamRevision = ref(0)
+
+  function beginSeamPreview() {
+    deferSeam = true
+    seamEpochAtGesture = geometryEpoch
+  }
+
+  function endSeamPreview() {
+    const refresh = deferSeam && seamPreviewDrawn
+    deferSeam = false
+    seamPreviewDrawn = false
+    if (refresh) seamRevision.value += 1
+  }
 
   let loadingGarment = false
 
@@ -223,12 +248,17 @@ export const usePatternStore = defineStore('pattern', () => {
       editablePieces: clonePieces(editablePieces.value),
       draftEntities: cadEngine.value.getDraftEntities(),
       isUserEdited: isUserEdited.value,
+      construction: blockId.value === CUSTOM_PATTERN_BLOCK_ID ? g.construction : undefined,
       historyPast: [],
       historyFuture: [],
     }))
   }
 
   function loadFromGarment(garment: GarmentItem) {
+    deferSeam = false
+    seamPreviewDrawn = false
+    geometryEpoch = 0
+    seamEpochAtGesture = 0
     loadingGarment = true
     blockId.value = garment.blockId
     fabricId.value = garment.fabricId
@@ -293,11 +323,13 @@ export const usePatternStore = defineStore('pattern', () => {
 
   /** 拖拽 / 连续编辑开始前调用（合并为一条 undo） */
   function pushHistory() {
+    beginSeamPreview()
     cadEngine.value.beginTransaction()
     isUserEdited.value = true
   }
 
   function pushDraftHistory() {
+    beginSeamPreview()
     cadEngine.value.beginDraftTransaction()
     isUserEdited.value = true
   }
@@ -311,6 +343,7 @@ export const usePatternStore = defineStore('pattern', () => {
     if (cadEngine.value.hasDraftTransaction()) {
       committed = cadEngine.value.commitDraftTransaction() || committed
     }
+    endSeamPreview()
     if (committed) {
       bumpEngine()
       saveToActiveGarment()
@@ -319,6 +352,8 @@ export const usePatternStore = defineStore('pattern', () => {
 
   function undo() {
     if (!cadEngine.value.canUndo()) return
+    deferSeam = false
+    seamPreviewDrawn = false
     cadEngine.value.cancelTransaction()
     cadEngine.value.cancelDraftTransaction()
     cadEngine.value.undo()
@@ -337,6 +372,8 @@ export const usePatternStore = defineStore('pattern', () => {
 
   function redo() {
     if (!cadEngine.value.canRedo()) return
+    deferSeam = false
+    seamPreviewDrawn = false
     cadEngine.value.redo()
     bumpEngine()
     isUserEdited.value = true
@@ -344,6 +381,7 @@ export const usePatternStore = defineStore('pattern', () => {
   }
 
   function syncFromGenerated(persist = true) {
+    if (!block.value) return
     isUserEdited.value = false
     clearHistory()
     const local = clonePieces(generatedPieces.value)
@@ -377,29 +415,29 @@ export const usePatternStore = defineStore('pattern', () => {
   watch(orthogonalOrigin, () => syncSnapOptions(), { deep: true })
 
   const patternRender = computed(() => {
+    seamRevision.value
     const pieces = editablePieces.value
     const engine = cadEngine.value
-    return buildPatternRenderBundle(
-      engine.document,
-      pieces,
-      viewportOptions.value,
-      (seamOutlines) =>
-        engine.render({
-          seamOutlines,
-          showGrain: showGrainLine.value,
-          seamLineView: seamLineView.value,
-        }),
-    )
+    const previewNetOnly = deferSeam && geometryEpoch !== seamEpochAtGesture
+    if (previewNetOnly) seamPreviewDrawn = true
+    return buildPatternRenderBundle(engine.document, pieces, {
+      ...viewportOptions.value,
+      previewNetOnly,
+    })
   })
 
   const piecesWithSeam = computed(() => patternRender.value.pieceViews)
 
-  const pieceValidations = computed(() =>
-    validatePatternPieces(editablePieces.value, {
+  let cachedValidations: ReturnType<typeof validatePatternPieces> = []
+  const pieceValidations = computed(() => {
+    seamRevision.value
+    if (deferSeam) return cachedValidations
+    cachedValidations = validatePatternPieces(editablePieces.value, {
       defaultSeamAllowance: seamAllowance.value,
       checkSeam: showSeamAllowance.value,
-    }),
-  )
+    })
+    return cachedValidations
+  })
 
   const pieceMeasurementReports = computed(() =>
     buildPieceMeasurementReports(editablePieces.value),
@@ -408,8 +446,6 @@ export const usePatternStore = defineStore('pattern', () => {
   const validationByPieceId = computed(() =>
     new Map(pieceValidations.value.map((v) => [v.pieceId, v])),
   )
-
-  const cadRenderLayers = computed(() => patternRender.value.layers)
 
   function resolveCanvasPoint(x: number, y: number): Point2D {
     return cadEngine.value.resolvePointer({ x, y })
@@ -1383,7 +1419,6 @@ export const usePatternStore = defineStore('pattern', () => {
     showGrid,
     activeSnap,
     cadEngine,
-    cadRenderLayers,
     block,
     fabric,
     activeGarmentLabel,

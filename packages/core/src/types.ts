@@ -172,6 +172,20 @@ export type BlockParams = Record<string, number>
 
 
 /** 项目内单件服装（绑定一个版型块 + 独立参数/编辑状态） */
+export const CUSTOM_PATTERN_BLOCK_ID = 'custom-pattern'
+
+export interface ConstructionNotes {
+  notes: string[]
+  pieces: { id: string; cutCount: number; material: string; notes: string[] }[]
+  seams: {
+    a: { pieceId: string; edges: number[] }
+    b: { pieceId: string; edges: number[] }
+    ratio: number
+    toleranceCm: number
+    note: string
+  }[]
+}
+
 export interface GarmentItem {
   id: string
   /** 显示名，如「上衣」「下衣」 */
@@ -184,6 +198,8 @@ export interface GarmentItem {
   /** 手动画线/基础图形（非裁片） */
   draftEntities?: CadEntity[] | null
   isUserEdited: boolean
+  /** 生成时的工艺说明；手动改变裁片后需重新核对，不能视为实时配缝结果。 */
+  construction?: ConstructionNotes
   historyPast: PatternPiece[][]
   historyFuture: PatternPiece[][]
 }

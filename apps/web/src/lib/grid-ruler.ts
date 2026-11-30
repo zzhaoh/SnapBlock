@@ -109,6 +109,67 @@ export function buildHorizontalRulerTicks(
   return ticks
 }
 
+export interface GridSegment {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+/** 当前视口内的网格线段，坐标为舞台像素。主线与细线分开，便于各描一次。 */
+export function buildScreenGrid(
+  gridSizeCm: number,
+  scale: number,
+  offsetX: number,
+  offsetY: number,
+  width: number,
+  height: number,
+): { cmPrecision: boolean; minor: GridSegment[]; major: GridSegment[] } {
+  const s = Math.max(scale, 1e-6)
+  const minX = -offsetX / s
+  const maxX = (width - offsetX) / s
+  const minY = -offsetY / s
+  const maxY = (height - offsetY) / s
+  const labelStep = computeRulerStepCm(gridSizeCm, s)
+  const majorStep = computeMajorGridStepCm(gridSizeCm, labelStep)
+  const cmPrecision = isCmPrecisionGrid(gridSizeCm, labelStep)
+  const drawMinor = shouldDrawCmMinorGrid(gridSizeCm, s, labelStep)
+  const minor: GridSegment[] = []
+  const major: GridSegment[] = []
+  const gs = Math.max(gridSizeCm, 0.1)
+
+  const pushVertical = (worldX: number, isMajor: boolean) => {
+    const x = offsetX + worldX * s
+    ;(isMajor ? major : minor).push({ x1: x, y1: 0, x2: x, y2: height })
+  }
+  const pushHorizontal = (worldY: number, isMajor: boolean) => {
+    const y = offsetY + worldY * s
+    ;(isMajor ? major : minor).push({ x1: 0, y1: y, x2: width, y2: y })
+  }
+
+  if (drawMinor) {
+    const startX = Math.floor(minX / gs) * gs
+    for (let x = startX; x <= maxX + gs * 0.01; x += gs) {
+      pushVertical(x, isMajorGridLine(x, majorStep))
+    }
+    const startY = Math.floor(minY / gs) * gs
+    for (let y = startY; y <= maxY + gs * 0.01; y += gs) {
+      pushHorizontal(y, isMajorGridLine(y, majorStep))
+    }
+  } else {
+    const startX = Math.floor(minX / majorStep) * majorStep
+    for (let x = startX; x <= maxX + majorStep * 0.01; x += majorStep) {
+      pushVertical(x, true)
+    }
+    const startY = Math.floor(minY / majorStep) * majorStep
+    for (let y = startY; y <= maxY + majorStep * 0.01; y += majorStep) {
+      pushHorizontal(y, true)
+    }
+  }
+
+  return { cmPrecision, minor, major }
+}
+
 export function buildVerticalRulerTicks(
   minY: number,
   maxY: number,

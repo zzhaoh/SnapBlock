@@ -46,23 +46,20 @@ export function findSnap(
         | 'center'
       )[]
       const points = entitySnapPoints(entity, modes)
+      const endpointPts = modes.includes('endpoint') ? entitySnapPoints(entity, ['endpoint']) : []
+      const midPts = modes.includes('midpoint') ? entitySnapPoints(entity, ['midpoint']) : []
+      const centerPts = modes.includes('center') ? entitySnapPoints(entity, ['center']) : []
       const endpointTol = Math.max(tol, options.endpointTolerance ?? tol)
       for (const pt of points) {
         const dist = Math.hypot(pt.x - cursor.x, pt.y - cursor.y)
-        const isEndpoint = entitySnapPoints(entity, ['endpoint']).some(
+        const isEndpoint = endpointPts.some(
           (ep) => Math.hypot(ep.x - pt.x, ep.y - pt.y) < 1e-6,
         )
         const effectiveTol = isEndpoint ? endpointTol : tol
         if (dist > effectiveTol) continue
         let mode: SnapMode = 'endpoint'
-        if (snapModes.includes('midpoint')) {
-          const midPoints = entitySnapPoints(entity, ['midpoint'])
-          if (midPoints.some((m) => Math.hypot(m.x - pt.x, m.y - pt.y) < 1e-6)) mode = 'midpoint'
-        }
-        if (snapModes.includes('center')) {
-          const centerPoints = entitySnapPoints(entity, ['center'])
-          if (centerPoints.some((c) => Math.hypot(c.x - pt.x, c.y - pt.y) < 1e-6)) mode = 'center'
-        }
+        if (midPts.some((m) => Math.hypot(m.x - pt.x, m.y - pt.y) < 1e-6)) mode = 'midpoint'
+        if (centerPts.some((c) => Math.hypot(c.x - pt.x, c.y - pt.y) < 1e-6)) mode = 'center'
         const endpointBias = mode === 'endpoint' ? -0.001 : 0
         candidates.push({ point: pt, mode, entityId: entity.id, distance: dist + endpointBias })
       }

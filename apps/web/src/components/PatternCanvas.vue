@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { Stage } from 'konva/lib/Stage'
+import type { Group } from 'konva/lib/Group'
+import type { Layer } from 'konva/lib/Layer'
+import type { Context } from 'konva/lib/Context'
+import type { Shape } from 'konva/lib/Shape'
 import {
   boundingBox,
   buildPathData,
@@ -31,15 +35,8 @@ import {
 import { usePatternStore } from '@/stores/pattern'
 import { useProjectStore } from '@/stores/project'
 import { convertSelectedDraftsToPiecesAction } from '@/lib/convert-drafts'
-import {
-  buildHorizontalRulerTicks,
-  buildVerticalRulerTicks,
-  computeMajorGridStepCm,
-  computeRulerStepCm,
-  isCmPrecisionGrid,
-  isMajorGridLine,
-  shouldDrawCmMinorGrid,
-} from '@/lib/grid-ruler'
+import { buildScreenGrid, type GridSegment } from '@/lib/grid-ruler'
+import RulerOverlay from '@/components/RulerOverlay.vue'
 
 const store = usePatternStore()
 const projectStore = useProjectStore()
@@ -78,17 +75,37 @@ const showNetLine = computed(
 )
 
 const stageRef = ref<{ getStage: () => Stage } | null>(null)
+const contentGroupRef = ref<{ getNode: () => Group } | null>(null)
+const overlayGroupRef = ref<{ getNode: () => Group } | null>(null)
+const contentLayerRef = ref<{ getNode: () => Layer } | null>(null)
+const overlayLayerRef = ref<{ getNode: () => Layer } | null>(null)
+const rulerRef = ref<{ setView: (view: {
+  scale: number
+  offsetX: number
+  offsetY: number
+  width: number
+  height: number
+  gridSize: number
+}) => void } | null>(null)
 const viewportRef = ref<HTMLElement | null>(null)
+const stageSize = ref({ width: 800, height: 600 })
+const pixelRatio = ref(Math.min(window.devicePixelRatio || 1, 2))
 const stageConfig = computed(() => ({
   width: stageSize.value.width,
   height: stageSize.value.height,
-  pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+  pixelRatio: pixelRatio.value,
 }))
 
-const stageSize = ref({ width: 800, height: 600 })
-const scale = ref(1)
-const offset = ref({ x: 40, y: 40 })
-const labelHeightCm = computed(() => 11 / scale.value)
+/** 视图变换不进入模板依赖，滚轮和拖动只改 Konva 节点。 */
+const view = { scale: 1, offsetX: 40, offsetY: 40 }
+const labelHeightCm = ref(11)
+const groupConfig = { x: 40, y: 40, scaleX: 1, scaleY: 1 }
+const gridLayerConfig = { listening: false }
+const screenStroke = {
+  strokeScaleEnabled: false,
+  perfectDrawEnabled: false,
+  shadowForStrokeEnabled: false,
+}
 
 defineExpose({ labelHeightCm })
 
@@ -103,89 +120,54 @@ const EDIT_HANDLE_CM = {
   snap: 0.2,
 } as const
 
-const viewportGroupConfig = computed(() => ({
-  x: offset.value.x,
-  y: offset.value.y,
-  scaleX: scale.value,
-  scaleY: scale.value,
-}))
-
-const labelStepCm = computed(() => computeRulerStepCm(gridSize.value, scale.value))
-const majorGridStepCm = computed(() => computeMajorGridStepCm(gridSize.value, labelStepCm.value))
-const cmPrecisionGrid = computed(() => isCmPrecisionGrid(gridSize.value, labelStepCm.value))
-
-const gridLineStyle = computed(() => {
-  const s = scale.value
-  const cmMode = cmPrecisionGrid.value
-  return (major: boolean) => ({
-    stroke: major ? (cmMode ? '#a8a8a4' : '#c8c8c4') : cmMode ? '#cfcfca' : '#dcdcd6',
-    strokeWidth: (major ? (cmMode ? 1.5 : 1) : cmMode ? 1 : 0.75) / s,
-  })
-})
-
-const gridLines = computed(() => {
-  if (!showGrid.value) return []
-  const gs = gridSize.value
-  const s = scale.value
-  const ox = offset.value.x
-  const oy = offset.value.y
-  const w = stageSize.value.width
-  const h = stageSize.value.height
-  const minX = -ox / s
-  const maxX = (w - ox) / s
-  const minY = -oy / s
-  const maxY = (h - oy) / s
-  const majorStep = majorGridStepCm.value
-  const drawMinor = shouldDrawCmMinorGrid(gs, s, labelStepCm.value)
-  const lines: { points: number[]; major: boolean }[] = []
-
-  if (drawMinor) {
-    const startX = Math.floor(minX / gs) * gs
-    for (let x = startX; x <= maxX + gs * 0.01; x += gs) {
-      lines.push({
-        points: [x, minY, x, maxY],
-        major: isMajorGridLine(x, majorStep),
-      })
-    }
-    const startY = Math.floor(minY / gs) * gs
-    for (let y = startY; y <= maxY + gs * 0.01; y += gs) {
-      lines.push({
-        points: [minX, y, maxX, y],
-        major: isMajorGridLine(y, majorStep),
-      })
-    }
-  } else {
-    const startX = Math.floor(minX / majorStep) * majorStep
-    for (let x = startX; x <= maxX + majorStep * 0.01; x += majorStep) {
-      lines.push({ points: [x, minY, x, maxY], major: true })
-    }
-    const startY = Math.floor(minY / majorStep) * majorStep
-    for (let y = startY; y <= maxY + majorStep * 0.01; y += majorStep) {
-      lines.push({ points: [minX, y, maxX, y], major: true })
-    }
+function strokeGridSegments(
+  context: Context,
+  segments: GridSegment[],
+  color: string,
+  width: number,
+) {
+  if (segments.length === 0) return
+  context.setLineDash([])
+  context.beginPath()
+  for (const segment of segments) {
+    context.moveTo(segment.x1, segment.y1)
+    context.lineTo(segment.x2, segment.y2)
   }
-  return lines
-})
+  context.setAttr('strokeStyle', color)
+  context.setAttr('lineWidth', width)
+  context.setAttr('lineCap', 'butt')
+  context.stroke()
+}
 
-const rulerTicksH = computed(() => {
-  if (!showGrid.value) return []
-  const s = scale.value
-  const ox = offset.value.x
-  const w = stageSize.value.width
-  const minX = -ox / s
-  const maxX = (w - ox) / s
-  return buildHorizontalRulerTicks(minX, maxX, ox, s, gridSize.value, w)
-})
-
-const rulerTicksV = computed(() => {
-  if (!showGrid.value) return []
-  const s = scale.value
-  const oy = offset.value.y
-  const h = stageSize.value.height
-  const minY = -oy / s
-  const maxY = (h - oy) / s
-  return buildVerticalRulerTicks(minY, maxY, oy, s, gridSize.value, h)
-})
+const gridShapeConfig = {
+  listening: false,
+  perfectDrawEnabled: false,
+  shadowForStrokeEnabled: false,
+  sceneFunc(context: Context, shape: Shape) {
+    const stage = shape.getStage()
+    if (!stage) return
+    const grid = buildScreenGrid(
+      gridSize.value,
+      view.scale,
+      view.offsetX,
+      view.offsetY,
+      stage.width(),
+      stage.height(),
+    )
+    strokeGridSegments(
+      context,
+      grid.minor,
+      grid.cmPrecision ? '#cfcfca' : '#dcdcd6',
+      grid.cmPrecision ? 1 : 0.75,
+    )
+    strokeGridSegments(
+      context,
+      grid.major,
+      grid.cmPrecision ? '#a8a8a4' : '#c8c8c4',
+      grid.cmPrecision ? 1.5 : 1,
+    )
+  },
+}
 
 function beginVertexDrag(pieceId: string, vertexIndex: number) {
   const piece = piecesWithSeam.value.find((p) => p.id === pieceId)
@@ -662,16 +644,18 @@ function getStage(): Stage | null {
   return stageRef.value?.getStage() ?? null
 }
 
+function screenToWorld(sx: number, sy: number) {
+  return {
+    x: (sx - view.offsetX) / view.scale,
+    y: (sy - view.offsetY) / view.scale,
+  }
+}
+
 function pointerFromClient(clientX: number, clientY: number) {
   const stage = getStage()
   if (!stage) return null
   const rect = stage.container().getBoundingClientRect()
-  const sx = clientX - rect.left
-  const sy = clientY - rect.top
-  return {
-    x: (sx - offset.value.x) / scale.value,
-    y: (sy - offset.value.y) / scale.value,
-  }
+  return screenToWorld(clientX - rect.left, clientY - rect.top)
 }
 
 function pointerToCanvas(e: { target: { getStage: () => Stage | null } }) {
@@ -679,10 +663,88 @@ function pointerToCanvas(e: { target: { getStage: () => Stage | null } }) {
   if (!stage) return null
   const ptr = stage.getPointerPosition()
   if (!ptr) return null
-  return {
-    x: (ptr.x - offset.value.x) / scale.value,
-    y: (ptr.y - offset.value.y) / scale.value,
+  return screenToWorld(ptr.x, ptr.y)
+}
+
+let rulerFrame = 0
+function scheduleRuler() {
+  if (!showGrid.value) return
+  if (rulerFrame) return
+  rulerFrame = requestAnimationFrame(() => {
+    rulerFrame = 0
+    rulerRef.value?.setView({
+      scale: view.scale,
+      offsetX: view.offsetX,
+      offsetY: view.offsetY,
+      width: stageSize.value.width,
+      height: stageSize.value.height,
+      gridSize: gridSize.value,
+    })
+  })
+}
+
+function applyView() {
+  const s = view.scale
+  labelHeightCm.value = 11 / s
+  for (const group of [contentGroupRef.value?.getNode(), overlayGroupRef.value?.getNode()]) {
+    if (!group) continue
+    group.position({ x: view.offsetX, y: view.offsetY })
+    group.scale({ x: s, y: s })
+    group.find('.screen-text').forEach((node) => {
+      node.scale({ x: 1 / s, y: 1 / s })
+    })
   }
+  scheduleRuler()
+  getStage()?.batchDraw()
+}
+
+let viewInteracting = false
+let interactTimer = 0
+function setHitGraph(enabled: boolean) {
+  for (const layer of [contentLayerRef.value?.getNode(), overlayLayerRef.value?.getNode()]) {
+    layer?.hitGraphEnabled(enabled)
+  }
+}
+
+function markViewInteracting() {
+  if (!viewInteracting) {
+    viewInteracting = true
+    setHitGraph(false)
+    if (pixelRatio.value !== 1) pixelRatio.value = 1
+  }
+  if (interactTimer) clearTimeout(interactTimer)
+  interactTimer = window.setTimeout(() => {
+    interactTimer = 0
+    viewInteracting = false
+    setHitGraph(true)
+    const next = Math.min(window.devicePixelRatio || 1, 2)
+    if (pixelRatio.value !== next) pixelRatio.value = next
+    else getStage()?.batchDraw()
+  }, 180)
+}
+
+let snapFrame = 0
+let pendingSnap: { x: number; y: number; draftEntityId?: string } | null = null
+function scheduleSnap(x: number, y: number, draftEntityId?: string) {
+  pendingSnap = { x, y, draftEntityId }
+  if (snapFrame) return
+  snapFrame = requestAnimationFrame(() => {
+    snapFrame = 0
+    const snap = pendingSnap
+    pendingSnap = null
+    if (!snap) return
+    if (snap.draftEntityId) {
+      store.updateSnapPreview(snap.x, snap.y, { draftEntityId: snap.draftEntityId })
+    } else {
+      store.updateSnapPreview(snap.x, snap.y)
+    }
+  })
+}
+
+function cancelScheduledSnap() {
+  if (snapFrame) cancelAnimationFrame(snapFrame)
+  snapFrame = 0
+  pendingSnap = null
 }
 
 function updateStageSize() {
@@ -703,22 +765,11 @@ function fitToView() {
   const sx = (cw - padding) / width
   const sy = (ch - padding) / height
   const s = Math.max(0.2, Math.min(sx, sy, 40))
-  scale.value = s
-  offset.value = {
-    x: (cw - width * s) / 2 - minX * s,
-    y: (ch - height * s) / 2 - minY * s,
-  }
-  redrawStage()
+  view.scale = s
+  view.offsetX = (cw - width * s) / 2 - minX * s
+  view.offsetY = (ch - height * s) / 2 - minY * s
+  applyView()
 }
-
-function redrawStage() {
-  requestAnimationFrame(() => {
-    const stage = getStage()
-    stage?.batchDraw()
-  })
-}
-
-watch([scale, offset], redrawStage, { deep: true })
 
 watch(
   () => projectStore.activeGarmentId,
@@ -739,17 +790,17 @@ function onWheel(e: WheelEvent) {
   const rect = container.getBoundingClientRect()
   const mouseX = e.clientX - rect.left
   const mouseY = e.clientY - rect.top
-  const oldScale = scale.value
+  const oldScale = view.scale
   const delta = e.deltaY > 0 ? 0.9 : 1.1
   const newScale = Math.min(Math.max(oldScale * delta, 0.2), 40)
 
-  const worldX = (mouseX - offset.value.x) / oldScale
-  const worldY = (mouseY - offset.value.y) / oldScale
-  scale.value = newScale
-  offset.value = {
-    x: mouseX - worldX * newScale,
-    y: mouseY - worldY * newScale,
-  }
+  const worldX = (mouseX - view.offsetX) / oldScale
+  const worldY = (mouseY - view.offsetY) / oldScale
+  view.scale = newScale
+  view.offsetX = mouseX - worldX * newScale
+  view.offsetY = mouseY - worldY * newScale
+  markViewInteracting()
+  applyView()
 }
 
 function onViewportMouseDown(e: MouseEvent) {
@@ -759,24 +810,24 @@ function onViewportMouseDown(e: MouseEvent) {
   panState.value = {
     startX: e.clientX,
     startY: e.clientY,
-    offsetX: offset.value.x,
-    offsetY: offset.value.y,
+    offsetX: view.offsetX,
+    offsetY: view.offsetY,
   }
 }
 
 function onWindowMouseMove(e: MouseEvent) {
   if (isPanning.value && panState.value) {
-    offset.value = {
-      x: panState.value.offsetX + (e.clientX - panState.value.startX),
-      y: panState.value.offsetY + (e.clientY - panState.value.startY),
-    }
+    view.offsetX = panState.value.offsetX + (e.clientX - panState.value.startX)
+    view.offsetY = panState.value.offsetY + (e.clientY - panState.value.startY)
+    markViewInteracting()
+    applyView()
     return
   }
 
   const canvas = pointerFromClient(e.clientX, e.clientY)
   if (!canvas) return
 
-  store.updateSnapPreview(canvas.x, canvas.y)
+  scheduleSnap(canvas.x, canvas.y, draftVertexDrag.value?.entityId)
 
   if (marqueeSelect.value) {
     marqueeSelect.value = { ...marqueeSelect.value, x2: canvas.x, y2: canvas.y }
@@ -812,7 +863,6 @@ function onWindowMouseMove(e: MouseEvent) {
 
   if (draftVertexDrag.value) {
     const { entityId, vertexIndex } = draftVertexDrag.value
-    store.updateSnapPreview(canvas.x, canvas.y, { draftEntityId: entityId })
     const snapped = store.resolveDraftVertexPoint(entityId, canvas.x, canvas.y)
     if (curveDrawMode.value === 'pointPickCurve') {
       store.updateDraftPointPickVertex(entityId, vertexIndex, snapped.x, snapped.y)
@@ -914,6 +964,7 @@ function endDrag() {
   draftHandleDrag.value = null
   store.clearOrthogonalOrigin()
   store.commitDragSession()
+  cancelScheduledSnap()
   store.clearSnapPreview()
 }
 
@@ -1050,9 +1101,6 @@ function onStageMouseDown(e: {
 
 function onStageMouseMove(e: { target: { getStage: () => Stage | null } }) {
   const canvas = pointerToCanvas(e)
-  if (canvas && editMode.value && activeTool.value === 'select') {
-    store.updateSnapPreview(canvas.x, canvas.y)
-  }
 
   if (activeTool.value !== 'cut' || !cutLineStart.value || vertexDrag.value || pieceDrag.value) {
     if (!vertexDrag.value && !pieceDrag.value && !handleDrag.value) cutLineEnd.value = null
@@ -1233,6 +1281,14 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 let resizeObserver: ResizeObserver | null = null
+let resizeFrame = 0
+
+watch(
+  () => layoutItems.value.length + (precisionMode.value ? 1 : 0),
+  () => nextTick(applyView),
+)
+watch(showGrid, () => nextTick(applyView))
+watch(gridSize, () => applyView())
 
 onMounted(() => {
   requestAnimationFrame(fitToView)
@@ -1242,12 +1298,24 @@ onMounted(() => {
 
   const container = viewportRef.value
   if (container && typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => updateStageSize())
+    resizeObserver = new ResizeObserver(() => {
+      markViewInteracting()
+      if (resizeFrame) return
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0
+        updateStageSize()
+        applyView()
+      })
+    })
     resizeObserver.observe(container)
   }
 })
 onUnmounted(() => {
   if (conversionNoticeTimer) clearTimeout(conversionNoticeTimer)
+  if (interactTimer) clearTimeout(interactTimer)
+  if (rulerFrame) cancelAnimationFrame(rulerFrame)
+  if (resizeFrame) cancelAnimationFrame(resizeFrame)
+  cancelScheduledSnap()
   resizeObserver?.disconnect()
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('mousemove', onWindowMouseMove)
@@ -1339,7 +1407,7 @@ onUnmounted(() => {
           </button>
           <button class="tool-btn ghost" :disabled="!store.canUndo" @click="store.undo">撤回</button>
           <button class="tool-btn ghost" :disabled="!store.canRedo" @click="store.redo">重做</button>
-          <button class="tool-btn ghost" @click="() => store.syncFromGenerated()">重置版型</button>
+          <button v-if="block" class="tool-btn ghost" @click="() => store.syncFromGenerated()">重置版型</button>
         </template>
         <button
           class="tool-btn"
@@ -1374,29 +1442,7 @@ onUnmounted(() => {
       @wheel="onWheel"
       @contextmenu.prevent
     >
-      <div v-if="showGrid" class="ruler-overlay" aria-hidden="true">
-        <div class="ruler-corner" />
-        <div class="ruler-h">
-          <span
-            v-for="(tick, i) in rulerTicksH"
-            :key="`rh-${i}`"
-            class="ruler-tick-h"
-            :style="{ left: `${tick.pos}px` }"
-          >
-            {{ tick.label }}
-          </span>
-        </div>
-        <div class="ruler-v">
-          <span
-            v-for="(tick, i) in rulerTicksV"
-            :key="`rv-${i}`"
-            class="ruler-tick-v"
-            :style="{ top: `${tick.pos}px` }"
-          >
-            {{ tick.label }}
-          </span>
-        </div>
-      </div>
+      <RulerOverlay v-if="showGrid" ref="rulerRef" />
       <v-stage
         ref="stageRef"
         :config="stageConfig"
@@ -1404,19 +1450,11 @@ onUnmounted(() => {
         @mousedown="onStageMouseDown"
         @mousemove="onStageMouseMove"
       >
-        <v-layer :config="{ clearBeforeDraw: true }">
-          <v-group :config="viewportGroupConfig">
-            <template v-if="showGrid">
-              <v-line
-                v-for="(line, i) in gridLines"
-                :key="`grid-${i}`"
-                :config="{
-                  points: line.points,
-                  ...gridLineStyle(line.major),
-                  listening: false,
-                }"
-              />
-            </template>
+        <v-layer v-if="showGrid" :config="gridLayerConfig">
+          <v-shape :config="gridShapeConfig" />
+        </v-layer>
+        <v-layer ref="contentLayerRef" :config="{ clearBeforeDraw: true }">
+          <v-group ref="contentGroupRef" :config="groupConfig">
             <template v-for="item in layoutItems" :key="item.id">
               <v-path
                 v-if="showCutLine && item.seamPathData"
@@ -1424,8 +1462,9 @@ onUnmounted(() => {
                   data: item.seamPathData,
                   fill: item.color + (isPieceSelected(item.id) ? '55' : '33'),
                   stroke: item.invalid ? '#ef4444' : item.color,
-                  strokeWidth: (isPieceSelected(item.id) ? 2 : 1.5) / scale,
+                  strokeWidth: isPieceSelected(item.id) ? 2 : 1.5,
                   fillRule: 'evenodd',
+                  ...screenStroke,
                 }"
                 @mousedown="onPieceMouseDown(item.id, $event)"
                 @dblclick="onPieceDblClick(item.id, $event)"
@@ -1437,9 +1476,10 @@ onUnmounted(() => {
                   data: item.pathData,
                   fill: item.color + (isPieceSelected(item.id) ? '55' : '33'),
                   stroke: item.invalid ? '#ef4444' : '#1a1a18',
-                  strokeWidth: (isPieceSelected(item.id) ? 2 : 1.5) / scale,
-                  dash: [4 / scale, 3 / scale],
+                  strokeWidth: isPieceSelected(item.id) ? 2 : 1.5,
+                  dash: [4, 3],
                   fillRule: 'evenodd',
+                  ...screenStroke,
                 }"
                 @mousedown="onPieceMouseDown(item.id, $event)"
                 @dblclick="onPieceDblClick(item.id, $event)"
@@ -1450,9 +1490,10 @@ onUnmounted(() => {
                 :config="{
                   data: item.pathData,
                   stroke: '#1a1a18',
-                  strokeWidth: 0.8 / scale,
-                  dash: [4 / scale, 3 / scale],
+                  strokeWidth: 0.8,
+                  dash: [4, 3],
                   listening: false,
+                  ...screenStroke,
                 }"
               />
               <v-line
@@ -1460,8 +1501,9 @@ onUnmounted(() => {
                 :config="{
                   points: [item.grainX1, item.grainY1, item.grainX2, item.grainY2],
                   stroke: '#e63946',
-                  strokeWidth: (isPieceSelected(item.id) ? 2 : 1.2) / scale,
+                  strokeWidth: isPieceSelected(item.id) ? 2 : 1.2,
                   listening: false,
+                  ...screenStroke,
                 }"
               />
               <v-text
@@ -1469,7 +1511,8 @@ onUnmounted(() => {
                   x: item.labelX - 20,
                   y: item.labelY - 6,
                   text: item.invalid ? `⚠ ${item.name}` : item.hasWarning ? `! ${item.name}` : item.name,
-                  fontSize: labelHeightCm,
+                  fontSize: 11,
+                  name: 'screen-text',
                   fill: item.invalid ? '#ef4444' : item.hasWarning ? '#b45309' : '#1a1a18',
                   fontStyle: '600',
                   listening: false,
@@ -1480,8 +1523,8 @@ onUnmounted(() => {
         </v-layer>
 
         <!-- 编辑 overlay：纯 UI，不参与裁片几何 / CadEngine 计算 -->
-        <v-layer>
-          <v-group :config="viewportGroupConfig">
+        <v-layer ref="overlayLayerRef">
+          <v-group ref="overlayGroupRef" :config="groupConfig">
             <template v-for="ent in draftEntities" :key="ent.id">
               <v-path
                 v-if="draftPathData(ent)"
@@ -1695,7 +1738,8 @@ onUnmounted(() => {
                   x: label.x,
                   y: label.y,
                   text: label.text,
-                  fontSize: 9 / scale,
+                  fontSize: 9,
+                  name: 'screen-text',
                   fill: label.kind === 'edge' ? '#1d3557' : '#9d0208',
                   fontStyle: label.kind === 'vertex' ? '700' : '500',
                   fontFamily: 'Consolas, monospace',
@@ -1709,8 +1753,9 @@ onUnmounted(() => {
               :config="{
                 points: cutPreviewLine,
                 stroke: '#e63946',
-                strokeWidth: 2 / scale,
-                dash: [6 / scale, 4 / scale],
+                strokeWidth: 2,
+                dash: [6, 4],
+                ...screenStroke,
                 listening: false,
               }"
             />
@@ -1925,81 +1970,5 @@ onUnmounted(() => {
 
 .canvas-viewport.dragging {
   cursor: crosshair;
-}
-
-.ruler-overlay {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2;
-  --ruler-v-size: 36px;
-  --ruler-h-size: 24px;
-}
-
-.ruler-corner {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: var(--ruler-v-size);
-  height: var(--ruler-h-size);
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  z-index: 1;
-}
-
-.ruler-h {
-  position: absolute;
-  top: 0;
-  left: var(--ruler-v-size);
-  right: 0;
-  height: var(--ruler-h-size);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  overflow: hidden;
-  z-index: 1;
-}
-
-.ruler-v {
-  position: absolute;
-  top: var(--ruler-h-size);
-  left: 0;
-  bottom: 0;
-  width: var(--ruler-v-size);
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  overflow: hidden;
-  z-index: 1;
-}
-
-.ruler-tick-h {
-  position: absolute;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  height: 100%;
-  padding-bottom: 3px;
-  transform: translateX(-50%);
-  font-size: 10px;
-  line-height: 1;
-  color: var(--text-muted);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.ruler-tick-v {
-  position: absolute;
-  left: 0;
-  right: 0;
-  transform: translateY(-50%);
-  padding-right: 4px;
-  font-size: 10px;
-  line-height: 1;
-  color: var(--text-muted);
-  white-space: nowrap;
-  text-align: right;
-  pointer-events: none;
 }
 </style>

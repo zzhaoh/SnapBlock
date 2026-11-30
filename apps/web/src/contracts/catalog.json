@@ -1,0 +1,1346 @@
+{
+  "protocolVersion": 2,
+  "unit": "cm",
+  "requestSchema": {
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "protocolVersion": {
+            "const": 1
+          },
+          "unit": {
+            "const": "cm"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[a-zA-Z0-9-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "measurements": {
+            "type": "object",
+            "properties": {
+              "height": {
+                "type": "number",
+                "minimum": 140,
+                "maximum": 200
+              },
+              "neck": {
+                "type": "number",
+                "minimum": 28,
+                "maximum": 50
+              },
+              "bust": {
+                "type": "number",
+                "minimum": 70,
+                "maximum": 130
+              },
+              "waist": {
+                "type": "number",
+                "minimum": 50,
+                "maximum": 120
+              },
+              "hip": {
+                "type": "number",
+                "minimum": 70,
+                "maximum": 140
+              },
+              "shoulder": {
+                "type": "number",
+                "minimum": 30,
+                "maximum": 55
+              },
+              "backLength": {
+                "type": "number",
+                "minimum": 30,
+                "maximum": 50
+              },
+              "thigh": {
+                "type": "number",
+                "minimum": 40,
+                "maximum": 80
+              },
+              "knee": {
+                "type": "number",
+                "minimum": 28,
+                "maximum": 55
+              },
+              "armLength": {
+                "type": "number",
+                "minimum": 45,
+                "maximum": 70
+              },
+              "inseam": {
+                "type": "number",
+                "minimum": 55,
+                "maximum": 95
+              }
+            },
+            "required": [
+              "height",
+              "neck",
+              "bust",
+              "waist",
+              "hip",
+              "shoulder",
+              "backLength",
+              "thigh",
+              "knee",
+              "armLength",
+              "inseam"
+            ],
+            "additionalProperties": false
+          },
+          "fabricId": {
+            "enum": [
+              "nylon-spandex-75",
+              "nylon-spandex-compression",
+              "swim-dual"
+            ]
+          },
+          "garments": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "blockId": {
+                      "const": "swim-bikini-top"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "params": {
+                      "type": "object",
+                      "properties": {
+                        "neckTieLength": {
+                          "type": "number",
+                          "minimum": 30,
+                          "maximum": 80
+                        },
+                        "underbustTieLength": {
+                          "type": "number",
+                          "minimum": 90,
+                          "maximum": 180
+                        },
+                        "cupWidth": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 18
+                        },
+                        "strapWidth": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 4
+                        },
+                        "length": {
+                          "type": "number",
+                          "minimum": 10,
+                          "maximum": 20
+                        }
+                      },
+                      "required": [
+                        "neckTieLength",
+                        "underbustTieLength",
+                        "cupWidth",
+                        "strapWidth",
+                        "length"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "blockId",
+                    "label",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "blockId": {
+                      "const": "swim-bikini-bottom"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "params": {
+                      "type": "object",
+                      "properties": {
+                        "crotchWidth": {
+                          "type": "number",
+                          "minimum": 4,
+                          "maximum": 10
+                        },
+                        "frontRise": {
+                          "type": "number",
+                          "minimum": 16,
+                          "maximum": 35
+                        },
+                        "backRise": {
+                          "type": "number",
+                          "minimum": 18,
+                          "maximum": 38
+                        },
+                        "tieLength": {
+                          "type": "number",
+                          "minimum": 25,
+                          "maximum": 70
+                        },
+                        "liningScale": {
+                          "type": "number",
+                          "minimum": 0.9,
+                          "maximum": 1
+                        },
+                        "waistHeight": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 18
+                        },
+                        "legCutDepth": {
+                          "type": "number",
+                          "minimum": 12,
+                          "maximum": 26
+                        },
+                        "sideTieWidth": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 4
+                        }
+                      },
+                      "required": [
+                        "crotchWidth",
+                        "frontRise",
+                        "backRise",
+                        "tieLength",
+                        "liningScale",
+                        "waistHeight",
+                        "legCutDepth",
+                        "sideTieWidth"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "blockId",
+                    "label",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "assumptions": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "protocolVersion",
+          "unit",
+          "id",
+          "name",
+          "measurements",
+          "fabricId",
+          "garments",
+          "assumptions"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "measurements": {
+            "type": "object",
+            "properties": {
+              "height": {
+                "type": "number",
+                "minimum": 140,
+                "maximum": 200
+              },
+              "neck": {
+                "type": "number",
+                "minimum": 28,
+                "maximum": 50
+              },
+              "bust": {
+                "type": "number",
+                "minimum": 70,
+                "maximum": 130
+              },
+              "waist": {
+                "type": "number",
+                "minimum": 50,
+                "maximum": 120
+              },
+              "hip": {
+                "type": "number",
+                "minimum": 70,
+                "maximum": 140
+              },
+              "shoulder": {
+                "type": "number",
+                "minimum": 30,
+                "maximum": 55
+              },
+              "backLength": {
+                "type": "number",
+                "minimum": 30,
+                "maximum": 50
+              },
+              "thigh": {
+                "type": "number",
+                "minimum": 40,
+                "maximum": 80
+              },
+              "knee": {
+                "type": "number",
+                "minimum": 28,
+                "maximum": 55
+              },
+              "armLength": {
+                "type": "number",
+                "minimum": 45,
+                "maximum": 70
+              },
+              "inseam": {
+                "type": "number",
+                "minimum": 55,
+                "maximum": 95
+              }
+            },
+            "required": [
+              "height",
+              "neck",
+              "bust",
+              "waist",
+              "hip",
+              "shoulder",
+              "backLength",
+              "thigh",
+              "knee",
+              "armLength",
+              "inseam"
+            ],
+            "additionalProperties": false
+          },
+          "fabricId": {
+            "enum": [
+              "nylon-spandex-75",
+              "nylon-spandex-compression",
+              "swim-dual",
+              "woven-cotton"
+            ]
+          },
+          "brief": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "protocolVersion": {
+            "const": 2
+          },
+          "unit": {
+            "const": "cm"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[a-zA-Z0-9-]+$"
+          },
+          "garments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "pieces": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "pattern": "^[a-zA-Z0-9_-]+$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "vertices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": -300,
+                              "maximum": 300
+                            },
+                            "y": {
+                              "type": "number",
+                              "minimum": -300,
+                              "maximum": 300
+                            },
+                            "outgoing": {
+                              "enum": [
+                                "line",
+                                "quadratic",
+                                "cubic",
+                                "arc",
+                                "spline"
+                              ]
+                            },
+                            "handleIn": {
+                              "type": "object",
+                              "properties": {
+                                "x": {
+                                  "type": "number",
+                                  "minimum": -300,
+                                  "maximum": 300
+                                },
+                                "y": {
+                                  "type": "number",
+                                  "minimum": -300,
+                                  "maximum": 300
+                                }
+                              },
+                              "required": [
+                                "x",
+                                "y"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "handleOut": {
+                              "type": "object",
+                              "properties": {
+                                "x": {
+                                  "type": "number",
+                                  "minimum": -300,
+                                  "maximum": 300
+                                },
+                                "y": {
+                                  "type": "number",
+                                  "minimum": -300,
+                                  "maximum": 300
+                                }
+                              },
+                              "required": [
+                                "x",
+                                "y"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "arcBulge": {
+                              "type": "number",
+                              "minimum": -10,
+                              "maximum": 10
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y",
+                            "outgoing"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 3,
+                        "maxItems": 64
+                      },
+                      "grainAngle": {
+                        "type": "number",
+                        "minimum": -360,
+                        "maximum": 360
+                      },
+                      "defaultSeamAllowance": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 5
+                      },
+                      "cutCount": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 20
+                      },
+                      "material": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "notes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "minItems": 0,
+                        "maxItems": 20
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "vertices",
+                      "grainAngle",
+                      "defaultSeamAllowance",
+                      "cutCount",
+                      "material",
+                      "notes"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 40
+                },
+                "seams": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "a": {
+                        "type": "object",
+                        "properties": {
+                          "pieceId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "pattern": "^[a-zA-Z0-9_-]+$"
+                          },
+                          "edges": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 63
+                            },
+                            "minItems": 1,
+                            "maxItems": 64,
+                            "uniqueItems": true
+                          }
+                        },
+                        "required": [
+                          "pieceId",
+                          "edges"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "b": {
+                        "type": "object",
+                        "properties": {
+                          "pieceId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "pattern": "^[a-zA-Z0-9_-]+$"
+                          },
+                          "edges": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 63
+                            },
+                            "minItems": 1,
+                            "maxItems": 64,
+                            "uniqueItems": true
+                          }
+                        },
+                        "required": [
+                          "pieceId",
+                          "edges"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "ratio": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 10
+                      },
+                      "toleranceCm": {
+                        "type": "number",
+                        "minimum": 0.01,
+                        "maximum": 0.5
+                      },
+                      "note": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "a",
+                      "b",
+                      "ratio",
+                      "toleranceCm",
+                      "note"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 0,
+                  "maxItems": 100
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "minItems": 0,
+                  "maxItems": 20
+                }
+              },
+              "required": [
+                "label",
+                "pieces",
+                "seams",
+                "notes"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "minItems": 0,
+            "maxItems": 20
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "measurements",
+          "fabricId",
+          "protocolVersion",
+          "unit",
+          "id",
+          "garments",
+          "assumptions"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "measurements": {
+        "type": "object",
+        "properties": {
+          "height": {
+            "type": "number",
+            "minimum": 140,
+            "maximum": 200
+          },
+          "neck": {
+            "type": "number",
+            "minimum": 28,
+            "maximum": 50
+          },
+          "bust": {
+            "type": "number",
+            "minimum": 70,
+            "maximum": 130
+          },
+          "waist": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 120
+          },
+          "hip": {
+            "type": "number",
+            "minimum": 70,
+            "maximum": 140
+          },
+          "shoulder": {
+            "type": "number",
+            "minimum": 30,
+            "maximum": 55
+          },
+          "backLength": {
+            "type": "number",
+            "minimum": 30,
+            "maximum": 50
+          },
+          "thigh": {
+            "type": "number",
+            "minimum": 40,
+            "maximum": 80
+          },
+          "knee": {
+            "type": "number",
+            "minimum": 28,
+            "maximum": 55
+          },
+          "armLength": {
+            "type": "number",
+            "minimum": 45,
+            "maximum": 70
+          },
+          "inseam": {
+            "type": "number",
+            "minimum": 55,
+            "maximum": 95
+          }
+        },
+        "required": [
+          "height",
+          "neck",
+          "bust",
+          "waist",
+          "hip",
+          "shoulder",
+          "backLength",
+          "thigh",
+          "knee",
+          "armLength",
+          "inseam"
+        ],
+        "additionalProperties": false
+      },
+      "fabricId": {
+        "enum": [
+          "nylon-spandex-75",
+          "nylon-spandex-compression",
+          "swim-dual",
+          "woven-cotton"
+        ]
+      },
+      "brief": {
+        "type": "string",
+        "maxLength": 4000
+      }
+    },
+    "required": [
+      "name",
+      "measurements",
+      "fabricId"
+    ],
+    "additionalProperties": false
+  },
+  "draftSchema": {
+    "type": "object",
+    "properties": {
+      "supported": {
+        "type": "boolean"
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "assumptions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "minItems": 0,
+        "maxItems": 20
+      },
+      "garments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "pieces": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "vertices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": -300,
+                          "maximum": 300
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": -300,
+                          "maximum": 300
+                        },
+                        "outgoing": {
+                          "enum": [
+                            "line",
+                            "quadratic",
+                            "cubic",
+                            "arc",
+                            "spline"
+                          ]
+                        },
+                        "handleIn": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": -300,
+                              "maximum": 300
+                            },
+                            "y": {
+                              "type": "number",
+                              "minimum": -300,
+                              "maximum": 300
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "handleOut": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": -300,
+                              "maximum": 300
+                            },
+                            "y": {
+                              "type": "number",
+                              "minimum": -300,
+                              "maximum": 300
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "arcBulge": {
+                          "type": "number",
+                          "minimum": -10,
+                          "maximum": 10
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "outgoing"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 3,
+                    "maxItems": 64
+                  },
+                  "grainAngle": {
+                    "type": "number",
+                    "minimum": -360,
+                    "maximum": 360
+                  },
+                  "defaultSeamAllowance": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "cutCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "material": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "minItems": 0,
+                    "maxItems": 20
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "vertices",
+                  "grainAngle",
+                  "defaultSeamAllowance",
+                  "cutCount",
+                  "material",
+                  "notes"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 40
+            },
+            "seams": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "a": {
+                    "type": "object",
+                    "properties": {
+                      "pieceId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "pattern": "^[a-zA-Z0-9_-]+$"
+                      },
+                      "edges": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 63
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "uniqueItems": true
+                      }
+                    },
+                    "required": [
+                      "pieceId",
+                      "edges"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "b": {
+                    "type": "object",
+                    "properties": {
+                      "pieceId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "pattern": "^[a-zA-Z0-9_-]+$"
+                      },
+                      "edges": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 63
+                        },
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "uniqueItems": true
+                      }
+                    },
+                    "required": [
+                      "pieceId",
+                      "edges"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "ratio": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 10
+                  },
+                  "toleranceCm": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 0.5
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "a",
+                  "b",
+                  "ratio",
+                  "toleranceCm",
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 0,
+              "maxItems": 100
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "minItems": 0,
+              "maxItems": 20
+            }
+          },
+          "required": [
+            "label",
+            "pieces",
+            "seams",
+            "notes"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 0,
+        "maxItems": 8
+      }
+    },
+    "required": [
+      "supported",
+      "summary",
+      "assumptions",
+      "garments"
+    ],
+    "additionalProperties": false
+  },
+  "fabrics": [
+    {
+      "id": "nylon-spandex-75",
+      "name": "尼龙氨纶 75/40",
+      "stretchWidth": 0.75,
+      "stretchLength": 0.4,
+      "negativeEase": 0.15,
+      "ease": {
+        "mode": "negative",
+        "ratio": 0.15
+      }
+    },
+    {
+      "id": "nylon-spandex-compression",
+      "name": "高弹压缩面料",
+      "stretchWidth": 0.65,
+      "stretchLength": 0.35,
+      "negativeEase": 0.22,
+      "ease": {
+        "mode": "negative",
+        "ratio": 0.22
+      }
+    },
+    {
+      "id": "swim-dual",
+      "name": "泳装双面布",
+      "stretchWidth": 0.7,
+      "stretchLength": 0.45,
+      "negativeEase": 0.12,
+      "ease": {
+        "mode": "negative",
+        "ratio": 0.12
+      }
+    },
+    {
+      "id": "woven-cotton",
+      "name": "梭织棉（正松量示意）",
+      "stretchWidth": 1,
+      "stretchLength": 1,
+      "negativeEase": 0,
+      "ease": {
+        "mode": "positive",
+        "ratio": 0,
+        "absoluteCm": 4
+      }
+    }
+  ],
+  "measurements": [
+    {
+      "key": "height",
+      "label": "身高",
+      "min": 140,
+      "max": 200,
+      "step": 0.5,
+      "group": "body"
+    },
+    {
+      "key": "neck",
+      "label": "颈围",
+      "min": 28,
+      "max": 50,
+      "step": 0.5,
+      "group": "torso"
+    },
+    {
+      "key": "bust",
+      "label": "胸围",
+      "min": 70,
+      "max": 130,
+      "step": 0.5,
+      "group": "torso"
+    },
+    {
+      "key": "waist",
+      "label": "腰围",
+      "min": 50,
+      "max": 120,
+      "step": 0.5,
+      "group": "torso"
+    },
+    {
+      "key": "hip",
+      "label": "臀围",
+      "min": 70,
+      "max": 140,
+      "step": 0.5,
+      "group": "torso"
+    },
+    {
+      "key": "shoulder",
+      "label": "肩宽",
+      "min": 30,
+      "max": 55,
+      "step": 0.5,
+      "group": "torso"
+    },
+    {
+      "key": "backLength",
+      "label": "背长",
+      "min": 30,
+      "max": 50,
+      "step": 0.5,
+      "group": "torso"
+    },
+    {
+      "key": "thigh",
+      "label": "大腿围",
+      "min": 40,
+      "max": 80,
+      "step": 0.5,
+      "group": "limb"
+    },
+    {
+      "key": "knee",
+      "label": "膝围",
+      "min": 28,
+      "max": 55,
+      "step": 0.5,
+      "group": "limb"
+    },
+    {
+      "key": "armLength",
+      "label": "臂长",
+      "min": 45,
+      "max": 70,
+      "step": 0.5,
+      "group": "limb"
+    },
+    {
+      "key": "inseam",
+      "label": "内长",
+      "min": 55,
+      "max": 95,
+      "step": 0.5,
+      "group": "limb"
+    }
+  ],
+  "templates": [
+    {
+      "id": "swim-bikini-top",
+      "name": "比基尼上衣",
+      "description": "三角系脖比基尼上衣，凸弧侧缘杯片",
+      "defaultParams": {
+        "cupWidth": 12,
+        "strapWidth": 2.4,
+        "neckTieLength": 55,
+        "underbustTieLength": 140,
+        "length": 14
+      },
+      "paramSchema": [
+        {
+          "key": "neckTieLength",
+          "label": "挂脖带毛裁长",
+          "unit": "cm",
+          "min": 30,
+          "max": 80,
+          "step": 1
+        },
+        {
+          "key": "underbustTieLength",
+          "label": "下围绳毛裁长",
+          "unit": "cm",
+          "min": 90,
+          "max": 180,
+          "step": 1
+        },
+        {
+          "key": "cupWidth",
+          "label": "杯宽",
+          "unit": "cm",
+          "min": 8,
+          "max": 18,
+          "step": 0.5
+        },
+        {
+          "key": "strapWidth",
+          "label": "绑带毛裁宽",
+          "unit": "cm",
+          "min": 1,
+          "max": 4,
+          "step": 0.5
+        },
+        {
+          "key": "length",
+          "label": "杯高",
+          "unit": "cm",
+          "min": 10,
+          "max": 20,
+          "step": 0.5
+        }
+      ]
+    },
+    {
+      "id": "swim-bikini-bottom",
+      "name": "比基尼下装",
+      "description": "侧系带三角比基尼下装，凹弧腰头与高剪腿口",
+      "defaultParams": {
+        "waistHeight": 12,
+        "legCutDepth": 18,
+        "sideTieWidth": 2,
+        "crotchWidth": 6,
+        "frontRise": 22,
+        "backRise": 25,
+        "tieLength": 45,
+        "liningScale": 1
+      },
+      "paramSchema": [
+        {
+          "key": "crotchWidth",
+          "label": "裆宽",
+          "unit": "cm",
+          "min": 4,
+          "max": 10,
+          "step": 0.5
+        },
+        {
+          "key": "frontRise",
+          "label": "前裆长",
+          "unit": "cm",
+          "min": 16,
+          "max": 35,
+          "step": 0.5
+        },
+        {
+          "key": "backRise",
+          "label": "后裆长",
+          "unit": "cm",
+          "min": 18,
+          "max": 38,
+          "step": 0.5
+        },
+        {
+          "key": "tieLength",
+          "label": "侧带毛裁长度",
+          "unit": "cm",
+          "min": 25,
+          "max": 70,
+          "step": 1
+        },
+        {
+          "key": "liningScale",
+          "label": "里布比例（1为同形）",
+          "unit": "ratio",
+          "min": 0.9,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "key": "waistHeight",
+          "label": "腰高",
+          "unit": "cm",
+          "min": 8,
+          "max": 18,
+          "step": 0.5
+        },
+        {
+          "key": "legCutDepth",
+          "label": "腿口深度",
+          "unit": "cm",
+          "min": 12,
+          "max": 26,
+          "step": 0.5
+        },
+        {
+          "key": "sideTieWidth",
+          "label": "绑带毛裁宽",
+          "unit": "cm",
+          "min": 1,
+          "max": 4,
+          "step": 0.5
+        }
+      ]
+    }
+  ],
+  "contractVersion": "1.0.0"
+}

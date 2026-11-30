@@ -1,5 +1,6 @@
 import {
   DEFAULT_FABRICS,
+  CUSTOM_PATTERN_BLOCK_ID,
   DEFAULT_MEASUREMENTS,
   SWIM_COLLECTION_BLOCK_BY_LABEL,
   SWIM_COLLECTION_GARMENT_LABELS,
@@ -19,6 +20,7 @@ export function expectedBlockForGarmentLabel(label: string): string | null {
 
 /** 修正泳装系列服装与版型块的错配，并清除因错配产生的编辑缓存 */
 export function normalizeGarment(garment: GarmentItem): GarmentItem {
+  if (garment.blockId === CUSTOM_PATTERN_BLOCK_ID) return garment
   const expected = expectedBlockForGarmentLabel(garment.label)
   if (!expected || garment.blockId === expected) return garment
   return {

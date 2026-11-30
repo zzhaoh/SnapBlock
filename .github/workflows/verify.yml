@@ -18,6 +18,9 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm protocol:check
+      - run: pnpm protocol:test
       - run: pnpm test
       - run: pnpm --filter @snapblock/web test
       - run: pnpm --filter @snapblock/web... -r build
+      - run: docker build -f deploy/web.Dockerfile -t snapblock-frontend:ci .
