@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { nextTick } from 'vue'
-import { createEmptyProject, CUSTOM_PATTERN_BLOCK_ID, pathEdgePointAt, resolveEdgeAllowances, splitPatternPieceBySegment, type PatternPiece } from '@snapblock/core'
+import { createEmptyProject, CUSTOM_PATTERN_BLOCK_ID, flattenVertices, pathEdgePointAt, resolveEdgeAllowances, splitPatternPieceBySegment, type PatternPiece } from '@snapblock/core'
 import { usePatternStore } from './pattern'
 import { useProjectStore } from './project'
 import { convertSelectedDraftsToPiecesAction } from '@/lib/convert-drafts'
@@ -67,6 +67,22 @@ afterEach(() => disposePinia(pinia))
 afterAll(() => vi.unstubAllGlobals())
 
 describe('shape-preserving editor commands', () => {
+  it('copies a piece across its selected edge and restores it on undo', () => {
+    const { store } = setup()
+    store.selectEdge(original.id, 1)
+    expect(store.mirrorSelectedPieces()).toBe(1)
+    const [source, copy] = store.editablePieces
+    expect(source!.vertices).toEqual(original.vertices)
+    const mirrored = flattenVertices(copy!.vertices)
+    for (const point of flattenVertices(original.vertices)) {
+      const reflected = { x: 24 - point.x, y: point.y }
+      expect(Math.min(...mirrored.map((q) => Math.hypot(q.x - reflected.x, q.y - reflected.y)))).toBeLessThan(1e-6)
+    }
+    expect(copy!.name).toContain('(镜)')
+    store.undo()
+    expect(store.editablePieces).toEqual([original])
+  })
+
   it('inserts a curved point with seams, persists it, and undoes/redoes exactly', async () => {
     const { store, projects } = setup()
     store.insertAndSelectVertexOnEdge(original.id, 0, { x: 6, y: -4.5 })

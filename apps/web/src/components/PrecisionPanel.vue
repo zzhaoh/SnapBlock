@@ -174,7 +174,7 @@ const edgeModeLabel = computed(() => {
 <template>
   <section v-if="precisionMode" class="panel">
     <h2 class="panel-title">精度编辑</h2>
-    <p class="panel-desc">选中顶点或边，输入数值后回车应用</p>
+    <p class="panel-desc">选中顶点或边，输入数值后回车应用。按住 Alt 点击边只选中该边。</p>
 
     <div v-if="!selectedPiece" class="hint">请先在画布上选择裁片</div>
 
@@ -279,6 +279,10 @@ const edgeModeLabel = computed(() => {
             @change="applyEdgeLength"
           />
         </div>
+        <button type="button" class="edge-mirror" @click="store.mirrorSelectedPieces()">
+          以此边为轴对称复制
+        </button>
+        <p class="hint">沿这条边两端点的连线复制整片，原片保留。</p>
         <template v-if="selectedEdgeMode === 'arc'">
           <div class="field-row">
             <label class="field-label">半径 R (cm)</label>
@@ -377,6 +381,19 @@ const edgeModeLabel = computed(() => {
   font-size: 12px;
   font-weight: 500;
   margin-bottom: 4px;
+}
+
+.edge-mirror {
+  width: 100%;
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: rgba(45, 106, 79, 0.08);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .hint {

@@ -822,16 +822,34 @@ export const usePatternStore = defineStore('pattern', () => {
     return resolveSelectedMirrorLine(draftEntities.value, selectedDraftEntityIds.value)
   }
 
+  function selectedEdgeAxis(piece: PatternPiece): { start: Point2D; end: Point2D } | null {
+    const edgeIndex = selectedEdgeIndex.value
+    if (edgeIndex === null || selectedPieceId.value !== piece.id) return null
+    const count = piece.vertices.length
+    if (edgeIndex < 0 || edgeIndex >= count || count < 2) return null
+    const from = piece.vertices[edgeIndex]!
+    const to = piece.vertices[(edgeIndex + 1) % count]!
+    if (Math.hypot(to.x - from.x, to.y - from.y) < 1e-9) return null
+    return { start: { x: from.x, y: from.y }, end: { x: to.x, y: to.y } }
+  }
+
   function mirrorSelectedPieces() {
     const ids = selectedPieceIds.value
     if (ids.length === 0) return 0
 
+    if (selectedEdgeIndex.value !== null) {
+      const owner = editablePieces.value.find((piece) => piece.id === selectedPieceId.value)
+      if (!owner || !selectedEdgeAxis(owner)) return 0
+    }
+
+    const edgePiece = editablePieces.value.find((piece) => selectedEdgeAxis(piece))
+    const targetIds = edgePiece ? [edgePiece.id] : ids
     const before = clonePieces(cadEngine.value.toPatternPieces())
-    const mirrorLine = resolveActiveMirrorLine()
+    const mirrorLine = edgePiece ? null : resolveActiveMirrorLine()
     const newPieces: PatternPiece[] = []
     const gap = 20
 
-    for (const id of ids) {
+    for (const id of targetIds) {
       const piece = editablePieces.value.find((p) => p.id === id)
       if (!piece) continue
 
@@ -843,7 +861,10 @@ export const usePatternStore = defineStore('pattern', () => {
       }
 
       let mirrored: PatternPiece
-      if (mirrorLine) {
+      const edgeAxis = selectedEdgeAxis(piece)
+      if (edgeAxis) {
+        mirrored = mirrorPatternPieceAcrossLine(piece, edgeAxis.start, edgeAxis.end, mirrorOpts)
+      } else if (mirrorLine) {
         mirrored = mirrorPatternPieceAcrossLine(
           piece,
           mirrorLine.start,

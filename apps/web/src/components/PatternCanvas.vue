@@ -221,9 +221,12 @@ function showConversionNotice(message: string | null) {
 }
 
 function onMirrorPieces() {
+  const acrossEdge = selectedEdgeIndex.value !== null
   const count = store.mirrorSelectedPieces()
   if (count > 0) {
-    showConversionNotice(`已镜像 ${count} 片裁片`)
+    showConversionNotice(
+      acrossEdge ? `已沿选中边对称复制 ${count} 片裁片` : `已镜像 ${count} 片裁片`,
+    )
   }
 }
 
@@ -1128,7 +1131,7 @@ function onPieceMouseDown(
     store.selectPiece(pieceId)
   }
 
-  if (precisionMode.value && piece) {
+  if (piece && (precisionMode.value || e.evt?.altKey)) {
     const { edgeIndex, distSq } = nearestPathEdge(canvas.x, canvas.y, piece.vertices)
     if (distSq <= 9) {
       store.selectEdge(pieceId, edgeIndex)
@@ -1364,7 +1367,7 @@ onUnmounted(() => {
           <button
             class="tool-btn"
             :disabled="!canMirrorPieces"
-            title="沿对称轴或裁片中线镜像；先选中一条红色对称轴可自定义轴向"
+            title="选中裁片的一条边后，以该边两端连线为轴对称复制。未选边时，沿红色对称轴或裁片中线镜像。按住 Alt 点击边只选中，不改线型"
             @click="onMirrorPieces"
           >
             镜像
