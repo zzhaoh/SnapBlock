@@ -3,6 +3,7 @@ name = "snapblock-desktop"
 version = "0.1.0"
 description = "SnapBlock 泳装/瑜伽服参数化打版"
 authors = ["SnapBlock"]
+license = "MIT"
 edition = "2021"
 
 [lib]

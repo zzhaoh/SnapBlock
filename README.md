@@ -158,4 +158,6 @@ AI 输出裁片 JSON 后，由浏览器检查；用户可确认保存，或通�
 
 ## 许可证
 
-仓库暂未提供开源许可证，使用与分发前需明确授权范围。`package.json` 中的 `"private": true` 仅阻止 npm 包发布，不代表开源许可或仓库可见性。
+本仓库以 [MIT 许可证](./LICENSE) 授权。版权人 zhaohan，年份 2026；许可全文见仓库根目录的 `LICENSE`。
+
+`package.json` 中的 `"private": true` 仅阻止将这些包发布到 npm。它不改变 MIT 许可，也不代表仓库可见性。
